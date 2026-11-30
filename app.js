@@ -88,18 +88,14 @@
   function categoryMatches(product, selected) {
     if (selected === "all") return true;
 
-    const categoryValue = normalize(product.category);
-    const regionValue = normalize(product.region);
-    const metadata = [
-      product.category, product.subcategory, product.name,
-      product.description, product.brand,
-      ...(Array.isArray(product.tags) ? product.tags : [])
-    ].map(normalize).join(" ");
+    const normalizeCategory = value => normalize(value)
+      .replace(/[^a-z0-9\u0980-\u09FF]+/g, " ")
+      .trim();
     const groups = {
       bd: ["bd", "bangladesh", "বাংলাদেশ"],
       global: ["global", "international", "আন্তর্জাতিক"],
-      fashion: ["fashion", "ফ্যাশন", "clothing", "beauty"],
-      tech: ["tech", "technology", "electronics", "প্রযুক্তি", "ইলেকট্রনিক্স"],
+      fashion: ["fashion", "ফ্যাশন", "clothing", "beauty", "apparel"],
+      tech: ["tech", "technology", "electronics", "electronic", "প্রযুক্তি", "ইলেকট্রনিক্স"],
       stories: ["stories", "story", "গল্প"],
       islamic: ["islamic", "ইসলামিক", "ইসলাম"],
       home: ["home", "living", "kitchen", "furniture", "decor"],
@@ -110,19 +106,43 @@
     };
     const terms = groups[selected] || [selected];
 
-    // Bangladesh/Global are region filters, not product categories.
     if (selected === "bd" || selected === "global") {
-      const regionSource = regionValue + " " + categoryValue;
-      return terms.some(term => regionSource.includes(normalize(term)));
+      const regionTokens = normalizeCategory(product.region).split(" ").filter(Boolean);
+      return terms.some(term => regionTokens.includes(normalizeCategory(term)));
     }
 
+    // Prefer explicit taxonomy. Product descriptions and titles are not
+    // category labels: searching them caused unrelated products to leak
+    // into filters (e.g. Fashion listings appearing under Technology).
+    const taxonomyValues = [
+      product.category,
+      product.subcategory,
+      ...(Array.isArray(product.tags) ? product.tags : [])
+    ].map(normalizeCategory).filter(Boolean);
+
+    if (taxonomyValues.length) {
+      const taxonomyTokens = new Set(taxonomyValues.flatMap(value => value.split(" ")));
+      if (selected === "diamond") {
+        return taxonomyTokens.has("diamond") ||
+          ["jewelry", "jewellery", "ring", "necklace", "earring", "bracelet", "pendant"]
+            .some(token => taxonomyTokens.has(token));
+      }
+      return terms.some(term => {
+        const normalizedTerm = normalizeCategory(term);
+        return taxonomyValues.some(value =>
+          value === normalizedTerm || taxonomyTokens.has(normalizedTerm)
+        );
+      });
+    }
+
+    // Legacy records without category metadata: use conservative whole-word
+    // matching against the title only, never arbitrary description text.
+    const titleTokens = new Set(normalizeCategory(product.name).split(" ").filter(Boolean));
     if (selected === "diamond") {
-      const diamondCategory = /\bdiamond\b/i.test(categoryValue);
-      const jewelryPattern = /\b(diamond|jewelry|jewellery|ring|necklace|earring|bracelet|pendant)\b/i;
-      return diamondCategory || jewelryPattern.test(metadata);
+      return ["diamond", "jewelry", "jewellery", "ring", "necklace", "earring", "bracelet", "pendant"]
+        .some(token => titleTokens.has(token));
     }
-
-    return terms.some(term => metadata.includes(normalize(term)));
+    return terms.some(term => titleTokens.has(normalizeCategory(term)));
   }
 
   // Hide only exact duplicate listings in the homepage view. This does not
