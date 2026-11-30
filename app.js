@@ -10,6 +10,7 @@
   const resultCount = document.querySelector("#resultCount");
   const searchBtn = document.querySelector("#searchBtn");
   let products = [];
+  let duplicateProductCount = 0;
   let ebayProducts = [];
   let category = "all";
   let language = "en";
@@ -89,6 +90,11 @@
 
     const categoryValue = normalize(product.category);
     const regionValue = normalize(product.region);
+    const metadata = [
+      product.category, product.subcategory, product.name,
+      product.description, product.brand,
+      ...(Array.isArray(product.tags) ? product.tags : [])
+    ].map(normalize).join(" ");
     const groups = {
       bd: ["bd", "bangladesh", "বাংলাদেশ"],
       global: ["global", "international", "আন্তর্জাতিক"],
@@ -104,22 +110,59 @@
     };
     const terms = groups[selected] || [selected];
 
-    // Bangladesh/Global are regions in the database schema, not product categories.
-    const source = (selected === "bd" || selected === "global")
-      ? `${regionValue} ${categoryValue}`
-      : `${categoryValue} ${normalize(product.name)} ${normalize(product.description)}`;
+    // Bangladesh/Global are region filters, not product categories.
+    if (selected === "bd" || selected === "global") {
+      const regionSource = regionValue + " " + categoryValue;
+      return terms.some(term => regionSource.includes(normalize(term)));
+    }
+
     if (selected === "diamond") {
-      // Match complete words only. Using includes("ring") also matched
-      // unrelated words such as "featuring", causing phones/electronics
-      // to appear in the Diamond category.
       const diamondCategory = /\bdiamond\b/i.test(categoryValue);
       const jewelryPattern = /\b(diamond|jewelry|jewellery|ring|necklace|earring|bracelet|pendant)\b/i;
-      return diamondCategory || jewelryPattern.test(
-        `${normalize(product.name)} ${normalize(product.description)}`
-      );
+      return diamondCategory || jewelryPattern.test(metadata);
     }
-    return terms.some(term => source.includes(normalize(term)));
+
+    return terms.some(term => metadata.includes(normalize(term)));
   }
+
+  // Hide only exact duplicate listings in the homepage view. This does not
+  // delete or modify Supabase records, and separate marketplace listings remain.
+  function deduplicateProducts(rows) {
+    const seen = new Set();
+    const unique = [];
+    let duplicates = 0;
+
+    rows.forEach(product => {
+      const url = safeUrl(product.product_url);
+      if (!url) {
+        unique.push(product);
+        return;
+      }
+
+      let listingKey = url;
+      try {
+        const parsed = new URL(url);
+        for (const key of [...parsed.searchParams.keys()]) {
+          if (/^(utm_.+|ref|tag|campid|customid|mkcid|mkevt|toolid|mkrid|siteid)$/i.test(key)) {
+            parsed.searchParams.delete(key);
+          }
+        }
+        parsed.searchParams.sort();
+        listingKey = parsed.origin + parsed.pathname + (parsed.search ? parsed.search : "");
+      } catch (_) {}
+
+      const key = normalize(product.platform || "unknown") + "|" + listingKey;
+      if (seen.has(key)) {
+        duplicates += 1;
+        return;
+      }
+      seen.add(key);
+      unique.push(product);
+    });
+
+    return { products: unique, duplicates };
+  }
+
   function formatPrice(price, currency) {
     if (price === null || price === undefined || price === "") return "";
     const amount = Number(price);
@@ -143,14 +186,20 @@
     const query = normalize(search.value);
     const visible = products.filter(product => {
       const searchable = normalize([
-        product.name, product.description, product.category,
-        product.brand, product.platform, product.region
+        product.name, product.description, product.category, product.subcategory,
+        product.brand, product.platform, product.region,
+        ...(Array.isArray(product.tags) ? product.tags : [])
       ].join(" "));
       return categoryMatches(product, category) && (!query || searchable.includes(query));
     });
 
     grid.replaceChildren();
-    if (resultCount) resultCount.textContent = `${visible.length} ${text("results")}`;
+    if (resultCount) {
+      const duplicateNote = duplicateProductCount
+        ? " · " + duplicateProductCount + " repeated listings hidden"
+        : "";
+      resultCount.textContent = visible.length + " " + text("results") + duplicateNote;
+    }
 
     if (!visible.length) {
       const empty = make("div", "empty", products.length ? text("noResults") : text("empty"));
@@ -391,7 +440,9 @@
       }
 
       const data = await response.json();
-      products = Array.isArray(data) ? data : [];
+      const deduplicated = deduplicateProducts(Array.isArray(data) ? data : []);
+      products = deduplicated.products;
+      duplicateProductCount = deduplicated.duplicates;
       status.textContent = text("ready");
       render();
     } catch (error) {
@@ -417,7 +468,11 @@
       render();
     });
   });
-  search.addEventListener("input", render);
+  let searchDebounce;
+  search.addEventListener("input", () => {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(render, 120);
+  });
   function handleSearch() { render(); searchEbay(); }
   searchBtn.addEventListener("click", handleSearch);
   search.addEventListener("keydown", event => { if (event.key === "Enter") handleSearch(); });
