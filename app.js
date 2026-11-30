@@ -106,6 +106,17 @@
     };
     const terms = groups[selected] || [selected];
 
+    // Mobile is a useful storefront subcategory of Tech. Older products have
+    // no subcategory yet, so conservatively recognize common phone naming
+    // patterns until an admin assigns an explicit subcategory.
+    if (selected === "mobile") {
+      const subcategory = normalizeCategory(product.subcategory);
+      if (subcategory) return ["mobile", "phone", "smartphone"].includes(subcategory);
+      if (normalizeCategory(product.category) !== "tech") return false;
+      const title = normalizeCategory(product.name);
+      return /\\b(phone|mobile|smartphone|iphone|galaxy|pixel|redmi note|oneplus|honor x|unihertz|doogee)\\b/.test(title);
+    }
+
     if (selected === "bd" || selected === "global") {
       const regionTokens = normalizeCategory(product.region).split(" ").filter(Boolean);
       return terms.some(term => regionTokens.includes(normalizeCategory(term)));
