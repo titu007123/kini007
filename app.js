@@ -347,30 +347,60 @@
     status.textContent = text("loading");
     grid.replaceChildren(make("div", "empty", text("loading")));
 
-    const endpoint = `${SUPABASE_URL}/rest/v1/products?select=id,name,description,category,brand,price,currency,image_url,product_url,platform,region,is_active,created_at,video_url,gallery_urls,specifications,tags,is_featured,subcategory,sku&is_active=eq.true&order=created_at.desc&limit=10000`;
+    const baseColumns = "id,name,description,category,brand,price,currency,image_url,product_url,platform,region,is_active,created_at";
+    const extendedColumns = baseColumns + ",video_url,gallery_urls,specifications,tags,is_featured,subcategory,sku";
+    const makeEndpoint = columns =>
+      `${SUPABASE_URL}/rest/v1/products?select=${columns}&is_active=eq.true&order=created_at.desc&limit=1000`;
+
+    async function requestProducts(columns) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        return await fetch(makeEndpoint(columns), {
+          method: "GET",
+          headers: {
+            // Supabase publishable keys belong in apikey, not Authorization.
+            apikey: SUPABASE_KEY,
+            Accept: "application/json"
+          },
+          cache: "no-store",
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     try {
-      const response = await fetch(endpoint, {
-        method: "GET",
-        headers: {
-          // Supabase sb_publishable_* keys are API keys, not JWTs.
-          // Send them in apikey only; do not use them as Bearer tokens.
-          apikey: SUPABASE_KEY,
-          Accept: "application/json"
-        },
-        cache: "no-store"
-      });
+      let response = await requestProducts(extendedColumns);
+
+      // Optional catalog fields are added by a separate migration. If that
+      // migration has not been applied (or PostgREST has a stale schema cache),
+      // fall back to the original product columns so the homepage still works.
+      if (response.status === 400 || response.status === 404 || response.status === 406) {
+        const detail = await response.clone().text().catch(() => "");
+        if (/column|schema cache|does not exist|could not find/i.test(detail)) {
+          console.warn("Kini007 optional product columns unavailable; using core fields:", detail);
+          response = await requestProducts(baseColumns);
+        }
+      }
+
       if (!response.ok) {
         const detail = await response.text().catch(() => "");
         throw new Error(`Supabase returned ${response.status}: ${detail.slice(0, 240)}`);
       }
+
       const data = await response.json();
       products = Array.isArray(data) ? data : [];
       status.textContent = text("ready");
       render();
     } catch (error) {
       console.error("Kini007 product loading error:", error);
-      status.textContent = text("error");
-      grid.replaceChildren(make("div", "empty", text("error")));
+      const message = error.name === "AbortError"
+        ? "Product request timed out after 15 seconds. Please retry."
+        : `${text("error")} ${error.message || ""}`;
+      status.textContent = message;
+      grid.replaceChildren(make("div", "empty", message));
       const retry = make("button", "retry-button", text("retry"));
       retry.type = "button";
       retry.addEventListener("click", loadProducts);
