@@ -105,16 +105,24 @@
       accessories: ["accessory", "accessories", "headphone", "earbud", "watch"]
     };
     const terms = groups[selected] || [selected];
+    const title = normalizeCategory(product.name);
 
-    // Mobile is a useful storefront subcategory of Tech. Older products have
-    // no subcategory yet, so conservatively recognize common phone naming
-    // patterns until an admin assigns an explicit subcategory.
+    // Correct obvious legacy misclassifications at display time until the
+    // admin assigns explicit subcategories to existing database rows.
+    const footwearPattern = /\b(shoe|shoes|boot|boots|sneaker|sneakers|slipper|slippers|sandal|sandals)\b/;
+    const audioAccessoryPattern = /\b(headphone|headphones|headset|earphone|earphones|earbud|earbuds)\b/;
+    if (selected === "fashion" && footwearPattern.test(title)) return true;
+    if (selected === "home" && footwearPattern.test(title)) return false;
+    if (selected === "accessories" && audioAccessoryPattern.test(title)) return true;
+    if (selected === "home" && audioAccessoryPattern.test(title)) return false;
+
+    // Mobile is a storefront subcategory of Tech. Older rows may not yet
+    // have a subcategory, so use whole-word title matching as a fallback.
     if (selected === "mobile") {
       const subcategory = normalizeCategory(product.subcategory);
       if (subcategory) return ["mobile", "phone", "smartphone"].includes(subcategory);
       if (normalizeCategory(product.category) !== "tech") return false;
-      const title = normalizeCategory(product.name);
-      return /\\b(phone|mobile|smartphone|iphone|galaxy|pixel|redmi note|oneplus|honor x|unihertz|doogee)\\b/.test(title);
+      return /\b(phone|mobile|smartphone|iphone|galaxy|pixel|redmi|oneplus|honor|unihertz|doogee|samsung)\b/.test(title);
     }
 
     if (selected === "bd" || selected === "global") {
@@ -122,9 +130,6 @@
       return terms.some(term => regionTokens.includes(normalizeCategory(term)));
     }
 
-    // Prefer explicit taxonomy. Product descriptions and titles are not
-    // category labels: searching them caused unrelated products to leak
-    // into filters (e.g. Fashion listings appearing under Technology).
     const taxonomyValues = [
       product.category,
       product.subcategory,
@@ -146,9 +151,7 @@
       });
     }
 
-    // Legacy records without category metadata: use conservative whole-word
-    // matching against the title only, never arbitrary description text.
-    const titleTokens = new Set(normalizeCategory(product.name).split(" ").filter(Boolean));
+    const titleTokens = new Set(title.split(" ").filter(Boolean));
     if (selected === "diamond") {
       return ["diamond", "jewelry", "jewellery", "ring", "necklace", "earring", "bracelet", "pendant"]
         .some(token => titleTokens.has(token));
