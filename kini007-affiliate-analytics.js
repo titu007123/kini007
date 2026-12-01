@@ -28,7 +28,7 @@
       .affiliate-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
       .affiliate-toolbar button,.affiliate-toolbar select{border:1px solid var(--border,#d9e2ec);border-radius:8px;padding:9px 13px;cursor:pointer;background:var(--panel,#fff);color:var(--text,#102a43);font:inherit}
       .affiliate-toolbar button{background:#102a43;color:white;border-color:#102a43}
-      .affiliate-toolbar button:disabled{opacity:.55;cursor:wait}\n      .commission-status-control{display:flex;gap:6px;align-items:center;min-width:190px}\n      .commission-status-control select{max-width:120px;padding:7px;border:1px solid var(--border,#d9e2ec);border-radius:7px;background:var(--panel,#fff);color:var(--text,#102a43)}\n      .commission-status-control button{padding:7px 10px;border:0;border-radius:7px;background:#102a43;color:#fff;cursor:pointer}\n      .commission-status-control button:disabled{opacity:.55;cursor:wait}
+      .affiliate-toolbar button:disabled{opacity:.55;cursor:wait}\n      .commission-status-control{display:flex;gap:6px;align-items:center;min-width:190px}\n      .commission-status-control select{max-width:120px;padding:7px;border:1px solid var(--border,#d9e2ec);border-radius:7px;background:var(--panel,#fff);color:var(--text,#102a43)}\n      .commission-status-control button{padding:7px 10px;border:0;border-radius:7px;background:#102a43;color:#fff;cursor:pointer}\n      .commission-status-control button:disabled{opacity:.55;cursor:wait}\n      .commission-delete-button{display:block;margin-top:7px;padding:6px 10px;border:1px solid #b42318;border-radius:7px;background:#fff;color:#b42318;cursor:pointer;font:inherit}\n      .commission-delete-button:disabled{opacity:.55;cursor:wait}
       .affiliate-chart{width:100%;height:260px;display:block;overflow:visible}
       .affiliate-chart text{font:12px sans-serif;fill:var(--muted,#64748b)}
       .affiliate-chart .gridline{stroke:var(--border,#e2e8f0);stroke-width:1}
@@ -95,7 +95,7 @@
         <div class="affiliate-toolbar" style="justify-content:flex-start;margin-top:12px"><button type="button" id="commissionImport" disabled>Import Commissions</button><button type="button" id="commissionClear" disabled>Clear</button><button type="button" id="commissionExport">Export Commission CSV</button></div>
         <p class="affiliate-muted" id="commissionMessage" role="status"></p>
         <h3 style="margin-top:22px">Commission Records</h3>
-        <div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Order Date</th><th>Order ID</th><th>Product</th><th>Platform</th><th>Sale</th><th>Commission</th><th>Status</th><th>Update Status</th></tr></thead><tbody id="commissionRows"><tr><td colspan="7">লোড হচ্ছে…</td></tr></tbody></table></div>
+        <div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Order Date</th><th>Order ID</th><th>Product</th><th>Platform</th><th>Sale</th><th>Commission</th><th>Status</th><th>Update Status / Actions</th></tr></thead><tbody id="commissionRows"><tr><td colspan="7">লোড হচ্ছে…</td></tr></tbody></table></div>
       </div>
       <p class="affiliate-muted" id="affiliateMessage" role="status"></p>
     `;
@@ -470,6 +470,26 @@
       button.disabled=false;
     }
   }
+  async function deleteCommissionRecord(id,button){
+    const record=commissionRows.find(r=>String(r.id)===String(id));
+    if(!record)return;
+    const details="Order ID: "+record.network_order_id+"\\nPlatform: "+record.platform+"\\nCommission: "+formatMoney(record.commission_amount,record.currency)+"\\nStatus: "+record.status;
+    if(!confirm("এই Commission Record স্থায়ীভাবে মুছে ফেলবেন?\\n\\n"+details+"\\n\\nএই কাজ Undo করা যাবে না।"))return;
+    if(record.status==="paid"&&!confirm("সতর্কতা: এটি একটি PAID record। Payout history থেকে এই রেকর্ড মুছে যাবে। নিশ্চিতভাবে Delete করবেন?"))return;
+    button.disabled=true;
+    try{
+      await verifyAdmin();
+      const {data,error}=await analyticsClient.from("affiliate_commissions").delete().eq("id",id).select("id");
+      if(error)throw error;
+      if(!data?.length)throw new Error("রেকর্ড মুছতে পারেনি। Supabase DELETE permission / RLS policy পরীক্ষা করুন।");
+      $("commissionMessage").textContent=record.network_order_id+": Commission Record মুছে ফেলা হয়েছে।";
+      await loadCommissions();
+    }catch(err){
+      $("commissionMessage").textContent="Delete ব্যর্থ: "+(err.message||err);
+      button.disabled=false;
+    }
+  }
+
   function exportCommissions(){
     if(!commissionRows.length){$("commissionMessage").textContent="Export করার মতো Commission Record নেই।";return;}
     const cols=["platform","network_order_id","order_date","product_id","product_name","sale_amount","commission_amount","currency","status","click_ref"];
