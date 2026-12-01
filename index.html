@@ -60,17 +60,12 @@
   </div>
 </section>
 
-<section class="category-strip" aria-label="Shop by category">
-  <button class="tab category-tile active" data-cat="all"><span>▦</span><b>All Categories</b></button>
-  <button class="tab category-tile" data-cat="tech"><span>▱</span><b>Electronics</b></button>
-  <button class="tab category-tile" data-cat="mobile"><span>▯</span><b>Mobile</b></button>
-  <button class="tab category-tile" data-cat="accessories"><span>♧</span><b>Accessories</b></button>
-  <button class="tab category-tile" data-cat="home"><span>⌂</span><b>Home & Living</b></button>
-  <button class="tab category-tile" data-cat="health"><span>♧</span><b>Health & Fitness</b></button>
-  <button class="tab category-tile" data-cat="books"><span>▤</span><b>Books & Study</b></button>
-  <button class="tab category-tile" data-cat="fashion"><span>◇</span><b>Fashion</b></button>
-  <button class="tab category-tile" data-cat="diamond"><span>✧</span><b>Diamond</b></button>
-  <button class="tab category-tile" data-cat="global"><span>◎</span><b>Global</b></button>
+<section id="categoryNavigation" class="mega-category-nav" aria-label="Shop categories">
+  <div class="mega-nav-inner">
+    <button type="button" class="mega-all-button" data-category-all>All Categories</button>
+    <div id="megaCategoryItems" class="mega-category-items"><span class="mega-loading">Loading categories…</span></div>
+  </div>
+  <div id="megaMenuPanel" class="mega-menu-panel" hidden></div>
 </section>
 
 <section id="discover" class="products-section">
@@ -79,20 +74,11 @@
     <a href="#discover" class="view-all">View All <span>→</span></a>
   </div>
   <div class="product-tools">
-    <div class="category-pills" aria-label="Product filters">
-      <button class="tab filter-pill active" data-cat="all">All</button>
-      <button class="tab filter-pill" data-cat="bd">Bangladesh</button>
-      <button class="tab filter-pill" data-cat="global">Global</button>
-      <button class="tab filter-pill" data-cat="fashion">Fashion</button>
-      <button class="tab filter-pill" data-cat="tech">Technology</button>
-      <button class="tab filter-pill" data-cat="mobile">Mobile</button>
-      <button class="tab filter-pill" data-cat="accessories">Accessories</button>
-      <button class="tab filter-pill" data-cat="home">Home &amp; Living</button>
-      <button class="tab filter-pill" data-cat="health">Health &amp; Fitness</button>
-      <button class="tab filter-pill" data-cat="books">Books &amp; Study</button>
-      <button class="tab filter-pill" data-cat="diamond">Diamond</button>
-      <button class="tab filter-pill" data-cat="stories">Stories</button>
-      <button class="tab filter-pill" data-cat="islamic">Islamic</button>
+    <div class="region-filters" aria-label="Product region">
+      <button type="button" class="filter-pill active" data-region="all">All Regions</button>
+      <button type="button" class="filter-pill" data-region="Bangladesh">Bangladesh</button>
+      <button type="button" class="filter-pill" data-region="Global">Global</button>
+      <span id="activeCategoryLabel" class="active-category-label">All categories</span>
     </div>
     <span id="resultCount" class="result-count"></span>
   </div>
