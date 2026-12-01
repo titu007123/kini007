@@ -85,78 +85,113 @@
       console.warn("Kini007 affiliate click tracking failed:", error);
     });
   }
+  let categoryTree = [];
+  const categoryById = new Map();
+  let categoryFilterId = null;
+  let regionFilter = "all";
+
+  function indexCategories(rows) {
+    categoryById.clear();
+    rows.forEach(row => categoryById.set(String(row.id), row));
+    categoryTree = rows.filter(row => !row.parent_id).map(root => ({
+      ...root,
+      children: rows.filter(child => String(child.parent_id) === String(root.id)).map(child => ({
+        ...child,
+        children: rows.filter(leaf => String(leaf.parent_id) === String(child.id))
+      }))
+    }));
+  }
+
+  function categoryDescendantIds(id) {
+    const ids = new Set([String(id)]);
+    const visit = parentId => {
+      categoryTree.forEach(root => {
+        if (String(root.id) === String(parentId)) root.children.forEach(child => {
+          ids.add(String(child.id));
+          child.children.forEach(leaf => ids.add(String(leaf.id)));
+        });
+        root.children.forEach(child => {
+          if (String(child.id) === String(parentId)) child.children.forEach(leaf => ids.add(String(leaf.id)));
+        });
+      });
+    };
+    visit(id);
+    return ids;
+  }
+
+  function chooseCategory(id, label) {
+    categoryFilterId = id == null ? null : String(id);
+    const activeLabel = document.querySelector("#activeCategoryLabel");
+    if (activeLabel) activeLabel.textContent = label || "All categories";
+    const panel = document.querySelector("#megaMenuPanel");
+    if (panel) panel.hidden = true;
+    document.querySelectorAll(".mega-root-group").forEach(node => node.classList.remove("is-open"));
+    render();
+  }
+
+  function buildMegaMenu() {
+    const host = document.querySelector("#megaCategoryItems");
+    const panel = document.querySelector("#megaMenuPanel");
+    if (!host || !panel) return;
+    host.replaceChildren();
+    if (!categoryTree.length) {
+      host.appendChild(make("span", "mega-loading", "No categories available. Run the SQL migration."));
+      return;
+    }
+    categoryTree.forEach(root => {
+      const group = make("div", "mega-root-group");
+      const select = make("button", "mega-root-select", root.name);
+      select.type = "button";
+      select.addEventListener("click", () => chooseCategory(root.id, root.name));
+      const toggle = make("button", "mega-root-toggle", "▾");
+      toggle.type = "button";
+      toggle.setAttribute("aria-label", "Open " + root.name + " menu");
+      toggle.addEventListener("click", () => {
+        const alreadyOpen = !panel.hidden && panel.dataset.rootId === String(root.id);
+        document.querySelectorAll(".mega-root-group").forEach(node => node.classList.remove("is-open"));
+        if (alreadyOpen) { panel.hidden = true; return; }
+        group.classList.add("is-open");
+        panel.dataset.rootId = String(root.id);
+        panel.replaceChildren();
+        if (!root.children.length) panel.appendChild(make("p", "mega-menu-empty", "No subcategories yet."));
+        root.children.forEach(child => {
+          const column = make("div", "mega-menu-column");
+          const childButton = make("button", "mega-child-title", child.name);
+          childButton.type = "button";
+          childButton.addEventListener("click", () => chooseCategory(child.id, child.name));
+          column.appendChild(childButton);
+          child.children.forEach(leaf => {
+            const leafButton = make("button", "", leaf.name);
+            leafButton.type = "button";
+            leafButton.addEventListener("click", () => chooseCategory(leaf.id, leaf.name));
+            column.appendChild(leafButton);
+          });
+          panel.appendChild(column);
+        });
+        panel.hidden = false;
+      });
+      group.append(select, toggle);
+      host.appendChild(group);
+    });
+  }
+
+  async function loadCategories() {
+    if (!SUPABASE_URL || !SUPABASE_KEY) return;
+    const response = await fetch(
+      SUPABASE_URL + "/rest/v1/product_categories?select=id,name,slug,parent_id,description,image_url,sort_order,is_active&is_active=eq.true&order=sort_order.asc,name.asc&limit=2000",
+      { headers: { apikey: SUPABASE_KEY, Accept: "application/json" }, cache: "no-store" }
+    );
+    if (!response.ok) throw new Error("Category API returned " + response.status);
+    const rows = await response.json();
+    indexCategories(Array.isArray(rows) ? rows : []);
+    buildMegaMenu();
+  }
+
   function categoryMatches(product, selected) {
     if (selected === "all") return true;
-
-    const normalizeCategory = value => normalize(value)
-      .replace(/[^a-z0-9\u0980-\u09FF]+/g, " ")
-      .trim();
-    const groups = {
-      bd: ["bd", "bangladesh", "বাংলাদেশ"],
-      global: ["global", "international", "আন্তর্জাতিক"],
-      fashion: ["fashion", "ফ্যাশন", "clothing", "beauty", "apparel"],
-      tech: ["tech", "technology", "electronics", "electronic", "প্রযুক্তি", "ইলেকট্রনিক্স"],
-      stories: ["stories", "story", "গল্প"],
-      islamic: ["islamic", "ইসলামিক", "ইসলাম"],
-      home: ["home", "living", "kitchen", "furniture", "decor"],
-      health: ["health", "fitness", "gym", "wellness", "medical"],
-      books: ["book", "study", "education", "stationery"],
-      mobile: ["mobile", "phone", "smartphone"],
-      accessories: ["accessory", "accessories", "headphone", "earbud", "watch"]
-    };
-    const terms = groups[selected] || [selected];
-    const title = normalizeCategory(product.name);
-
-    // Correct obvious legacy misclassifications at display time until the
-    // admin assigns explicit subcategories to existing database rows.
-    const footwearPattern = /\b(shoe|shoes|boot|boots|sneaker|sneakers|slipper|slippers|sandal|sandals)\b/;
-    const audioAccessoryPattern = /\b(headphone|headphones|headset|earphone|earphones|earbud|earbuds)\b/;
-    if (selected === "fashion" && footwearPattern.test(title)) return true;
-    if (selected === "home" && footwearPattern.test(title)) return false;
-    if (selected === "accessories" && audioAccessoryPattern.test(title)) return true;
-    if (selected === "home" && audioAccessoryPattern.test(title)) return false;
-
-    // Mobile is a storefront subcategory of Tech. Older rows may not yet
-    // have a subcategory, so use whole-word title matching as a fallback.
-    if (selected === "mobile") {
-      const subcategory = normalizeCategory(product.subcategory);
-      if (subcategory) return ["mobile", "phone", "smartphone"].includes(subcategory);
-      if (normalizeCategory(product.category) !== "tech") return false;
-      return /\b(phone|mobile|smartphone|iphone|galaxy|pixel|redmi|oneplus|honor|unihertz|doogee|samsung)\b/.test(title);
-    }
-
-    if (selected === "bd" || selected === "global") {
-      const regionTokens = normalizeCategory(product.region).split(" ").filter(Boolean);
-      return terms.some(term => regionTokens.includes(normalizeCategory(term)));
-    }
-
-    const taxonomyValues = [
-      product.category,
-      product.subcategory,
-      ...(Array.isArray(product.tags) ? product.tags : [])
-    ].map(normalizeCategory).filter(Boolean);
-
-    if (taxonomyValues.length) {
-      const taxonomyTokens = new Set(taxonomyValues.flatMap(value => value.split(" ")));
-      if (selected === "diamond") {
-        return taxonomyTokens.has("diamond") ||
-          ["jewelry", "jewellery", "ring", "necklace", "earring", "bracelet", "pendant"]
-            .some(token => taxonomyTokens.has(token));
-      }
-      return terms.some(term => {
-        const normalizedTerm = normalizeCategory(term);
-        return taxonomyValues.some(value =>
-          value === normalizedTerm || taxonomyTokens.has(normalizedTerm)
-        );
-      });
-    }
-
-    const titleTokens = new Set(title.split(" ").filter(Boolean));
-    if (selected === "diamond") {
-      return ["diamond", "jewelry", "jewellery", "ring", "necklace", "earring", "bracelet", "pendant"]
-        .some(token => titleTokens.has(token));
-    }
-    return terms.some(term => titleTokens.has(normalizeCategory(term)));
+    if (selected === "bd") return /bangladesh|\bbd\b/i.test(String(product.region || ""));
+    if (selected === "global") return /global|international/i.test(String(product.region || ""));
+    return true;
   }
 
   // Hide only exact duplicate listings in the homepage view. This does not
@@ -218,13 +253,20 @@
   }
   function render() {
     const query = normalize(search.value);
+    const descendantIds = categoryFilterId ? categoryDescendantIds(categoryFilterId) : null;
     const visible = products.filter(product => {
       const searchable = normalize([
         product.name, product.description, product.category, product.subcategory,
         product.brand, product.platform, product.region,
         ...(Array.isArray(product.tags) ? product.tags : [])
       ].join(" "));
-      return categoryMatches(product, category) && (!query || searchable.includes(query));
+      const categoryMatch = categoryFilterId
+        ? (product.category_id != null
+            ? descendantIds.has(String(product.category_id))
+            : categoryMatches(product, categoryById.get(categoryFilterId)?.slug || "all"))
+        : true;
+      const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
+      return categoryMatch && regionMatch && (!query || searchable.includes(query));
     });
 
     grid.replaceChildren();
@@ -298,7 +340,8 @@
         }
       }
       const body = make("div", "card-body");
-      const label = [product.platform, product.subcategory || product.category].filter(Boolean).join(" • ") || product.region || "Kini007";
+      const assignedCategory = product.category_id != null ? categoryById.get(String(product.category_id)) : null;
+      const label = [product.platform, assignedCategory?.name || product.subcategory || product.category].filter(Boolean).join(" • ") || product.region || "Kini007";
       body.appendChild(make("span", "badge", label));
       body.appendChild(make("h3", "", product.name || "Unnamed product"));
       if (product.description) body.appendChild(make("p", "", product.description));
@@ -431,7 +474,8 @@
     grid.replaceChildren(make("div", "empty", text("loading")));
 
     const baseColumns = "id,name,description,category,brand,price,currency,image_url,product_url,platform,region,is_active,created_at";
-    const extendedColumns = baseColumns + ",video_url,gallery_urls,specifications,tags,is_featured,subcategory,sku";
+    const categoryColumns = baseColumns + ",category_id";
+    const extendedColumns = categoryColumns + ",video_url,gallery_urls,specifications,tags,is_featured,subcategory,sku";
     const makeEndpoint = columns =>
       `${SUPABASE_URL}/rest/v1/products?select=${columns}&is_active=eq.true&order=created_at.desc&limit=1000`;
 
@@ -464,7 +508,13 @@
         const detail = await response.clone().text().catch(() => "");
         if (/column|schema cache|does not exist|could not find/i.test(detail)) {
           console.warn("Kini007 optional product columns unavailable; using core fields:", detail);
-          response = await requestProducts(baseColumns);
+          response = await requestProducts(categoryColumns);
+          if (response.status === 400 || response.status === 404 || response.status === 406) {
+            const categoryDetail = await response.clone().text().catch(() => "");
+            if (/category_id|column|schema cache|does not exist|could not find/i.test(categoryDetail)) {
+              response = await requestProducts(baseColumns);
+            }
+          }
         }
       }
 
@@ -493,12 +543,15 @@
     }
   }
 
-  document.querySelectorAll(".tab").forEach(button => {
+  document.querySelector("[data-category-all]")?.addEventListener("click", () => chooseCategory(null, "All categories"));
+  document.querySelector("#megaMenuPanel")?.addEventListener("mouseleave", () => {
+    document.querySelector("#megaMenuPanel").hidden = true;
+    document.querySelectorAll(".mega-root-group").forEach(node => node.classList.remove("is-open"));
+  });
+  document.querySelectorAll("[data-region]").forEach(button => {
     button.addEventListener("click", () => {
-      category = button.dataset.cat || "all";
-      document.querySelectorAll(".tab").forEach(tab => {
-        tab.classList.toggle("active", tab.dataset.cat === category);
-      });
+      regionFilter = button.dataset.region || "all";
+      document.querySelectorAll("[data-region]").forEach(node => node.classList.toggle("active", node === button));
       render();
     });
   });
@@ -529,5 +582,5 @@
     window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(console.error));
   }
 
-  loadProducts();
+  loadCategories().catch(error => console.warn("KINI007 category load:", error)).finally(loadProducts);
 })();
