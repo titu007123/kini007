@@ -194,20 +194,33 @@
     return false;
   }
 
-  function matchesWirelessEarbuds(product, searchable) {
-    const textValue = searchable || normalize([
-      product.name, product.description, product.category, product.subcategory,
-      product.brand, product.platform,
+  function classifyHeadphoneProduct(product, searchable) {
+    const name = normalize(product.name);
+    const metadata = normalize([
+      product.category, product.subcategory, product.brand,
+      product.platform,
       ...(Array.isArray(product.tags) ? product.tags : [])
     ].join(" "));
-    // Do not mix standalone cases, tips, covers, or replacement parts into the product results.
-    if (/\b(case|cover|replacement|spare|ear ?tips?|silicone tips?)\b/i.test(textValue)) return false;
-    return [
-      "earbud", "earbuds", "tws", "true wireless",
-      "airpods", "galaxy buds", "redmi buds", "pixel buds",
-      "huawei freebuds", "freebuds", "wireless earphone",
-      "bluetooth earphone", "wireless in-ear"
-    ].some(term => textValue.includes(term));
+    const textValue = name + " " + metadata + " " + normalize(product.description);
+    if (/\b(case|cover|replacement|spare|ear ?tips?|silicone tips?|headphone stand|earphone pouch)\b/i.test(textValue)) return null;
+
+    const wirelessEarbuds = /\b(earbuds?|tws|true wireless|airpods|galaxy buds|redmi buds|pixel buds|freebuds|wireless in[- ]?ear|wireless earphones?)\b/i.test(textValue);
+    if (wirelessEarbuds) return "wireless-earbuds";
+
+    const wired = /\b(wired|3\.5\s?mm|aux(?:iliary)?|corded)\b/i.test(name + " " + metadata) ||
+      /\b(wired (?:headphones?|earphones?|headsets?)|in[- ]?ear wired)\b/i.test(textValue);
+    if (wired) return "wired-headphones";
+
+    const overEar = /\b(over[- ]?ear|on[- ]?ear|beats solo|sony wh[- ]?\d|bose quietcomfort|sennheiser hd|jbl tune)\b/i.test(textValue);
+    if (overEar) return "over-ear-headphones";
+
+    // Generic headphone/headset listings are included in the parent category,
+    // but not guessed into a specific child unless their metadata is explicit.
+    return null;
+  }
+
+  function matchesWirelessEarbuds(product, searchable) {
+    return classifyHeadphoneProduct(product, searchable) === "wireless-earbuds";
   }
 
   function legacyCategoryMatch(product, selectedId) {
@@ -321,10 +334,19 @@
         ...(Array.isArray(product.tags) ? product.tags : [])
       ].join(" "));
       const selectedCategory = categoryFilterId ? categoryById.get(String(categoryFilterId)) : null;
+      const audioSubcategories = ["wireless-earbuds", "over-ear-headphones", "wired-headphones"];
+      const detectedAudioType = audioSubcategories.includes(selectedCategory?.slug)
+        ? classifyHeadphoneProduct(product, searchable)
+        : null;
+      const isAudioChild = audioSubcategories.includes(selectedCategory?.slug);
       const categoryMatch = categoryFilterId
-        ? (descendantIds.has(String(product.category_id)) ||
-            (selectedCategory?.slug === "wireless-earbuds" && matchesWirelessEarbuds(product, searchable)) ||
-            (product.category_id == null && legacyCategoryMatch(product, categoryFilterId)))
+        ? (isAudioChild
+            ? (detectedAudioType
+                ? detectedAudioType === selectedCategory.slug
+                : String(product.category_id) === String(selectedCategory.id) ||
+                  (product.category_id == null && legacyCategoryMatch(product, categoryFilterId)))
+            : descendantIds.has(String(product.category_id)) ||
+              (product.category_id == null && legacyCategoryMatch(product, categoryFilterId)))
         : true;
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
