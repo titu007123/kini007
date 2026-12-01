@@ -163,3 +163,6 @@
 .dark-mode .mega-menu-column h3{color:#7ee6d7}
 @media(max-width:850px){.mega-category-nav{width:calc(100% - 28px)}.mega-menu-panel{grid-template-columns:repeat(2,minmax(0,1fr));max-height:60vh}.mega-root-select{font-size:11px;padding:10px 7px}}
 @media(max-width:560px){.mega-nav-inner{align-items:flex-start;flex-direction:column}.mega-category-items{width:100%;padding-bottom:4px}.mega-all-button{width:100%;text-align:left}.mega-menu-panel{grid-template-columns:1fr 1fr;padding:14px;gap:12px}.region-filters{width:100%}.active-category-label{width:100%;padding-left:2px}}
+
+/* The author-defined grid display must not override the HTML hidden attribute. */
+.mega-menu-panel[hidden]{display:none!important}
