@@ -92,41 +92,102 @@
 
   function indexCategories(rows) {
     categoryById.clear();
-    rows.forEach(row => categoryById.set(String(row.id), row));
-    categoryTree = rows.filter(row => !row.parent_id).map(root => ({
-      ...root,
-      children: rows.filter(child => String(child.parent_id) === String(root.id)).map(child => ({
-        ...child,
-        children: rows.filter(leaf => String(leaf.parent_id) === String(child.id))
-      }))
-    }));
+    rows.forEach(row => categoryById.set(String(row.id), { ...row, children: [] }));
+    const roots = [];
+    categoryById.forEach(node => {
+      if (node.parent_id != null && categoryById.has(String(node.parent_id))) {
+        categoryById.get(String(node.parent_id)).children.push(node);
+      } else if (node.parent_id == null) {
+        roots.push(node);
+      }
+    });
+    const sortTree = nodes => {
+      nodes.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)));
+      nodes.forEach(node => sortTree(node.children));
+    };
+    sortTree(roots);
+    // Break accidental cycles/orphans safely; only reachable nodes appear in navigation.
+    categoryTree = roots;
   }
 
   function categoryDescendantIds(id) {
-    const ids = new Set([String(id)]);
-    const visit = parentId => {
-      categoryTree.forEach(root => {
-        if (String(root.id) === String(parentId)) root.children.forEach(child => {
-          ids.add(String(child.id));
-          child.children.forEach(leaf => ids.add(String(leaf.id)));
-        });
-        root.children.forEach(child => {
-          if (String(child.id) === String(parentId)) child.children.forEach(leaf => ids.add(String(leaf.id)));
-        });
-      });
+    const ids = new Set();
+    const visit = nodeId => {
+      const key = String(nodeId);
+      if (ids.has(key)) return;
+      ids.add(key);
+      const node = categoryById.get(key);
+      if (node) node.children.forEach(child => visit(child.id));
     };
     visit(id);
     return ids;
+  }
+
+  function closeMegaMenu() {
+    const panel = document.querySelector("#megaMenuPanel");
+    if (panel) {
+      panel.hidden = true;
+      panel.removeAttribute("data-root-id");
+    }
+    document.querySelectorAll(".mega-root-group").forEach(node => {
+      node.classList.remove("is-open");
+      node.querySelector(".mega-root-toggle")?.setAttribute("aria-expanded", "false");
+    });
   }
 
   function chooseCategory(id, label) {
     categoryFilterId = id == null ? null : String(id);
     const activeLabel = document.querySelector("#activeCategoryLabel");
     if (activeLabel) activeLabel.textContent = label || "All categories";
-    const panel = document.querySelector("#megaMenuPanel");
-    if (panel) panel.hidden = true;
-    document.querySelectorAll(".mega-root-group").forEach(node => node.classList.remove("is-open"));
+    closeMegaMenu();
     render();
+    document.querySelector("#discover")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function appendCategoryBranch(node, container, depth) {
+    const branch = make("div", "mega-menu-branch");
+    branch.dataset.depth = String(depth);
+    const button = make("button", depth === 0 ? "mega-child-title" : "mega-nested-category", node.name);
+    button.type = "button";
+    button.addEventListener("click", () => chooseCategory(node.id, node.name));
+    branch.appendChild(button);
+    if (node.children.length) {
+      const children = make("div", "mega-menu-nested");
+      node.children.forEach(child => appendCategoryBranch(child, children, depth + 1));
+      branch.appendChild(children);
+    }
+    container.appendChild(branch);
+  }
+
+  function openRootMenu(root, group, panel) {
+    const isAlreadyOpen = !panel.hidden && panel.dataset.rootId === String(root.id);
+    closeMegaMenu();
+    if (isAlreadyOpen) return;
+
+    group.classList.add("is-open");
+    const toggle = group.querySelector(".mega-root-toggle");
+    toggle?.setAttribute("aria-expanded", "true");
+    panel.dataset.rootId = String(root.id);
+    panel.replaceChildren();
+
+    const heading = make("div", "mega-menu-heading");
+    const title = make("strong", "", root.name);
+    const viewAll = make("button", "mega-view-all", "View all " + root.name);
+    viewAll.type = "button";
+    viewAll.addEventListener("click", () => chooseCategory(root.id, root.name));
+    heading.append(title, viewAll);
+    panel.appendChild(heading);
+
+    if (!root.children.length) {
+      panel.appendChild(make("p", "mega-menu-empty", "No subcategories available."));
+    } else {
+      root.children.forEach(child => {
+        const column = make("div", "mega-menu-column");
+        appendCategoryBranch(child, column, 0);
+        panel.appendChild(column);
+      });
+    }
+    panel.hidden = false;
   }
 
   function buildMegaMenu() {
@@ -138,38 +199,21 @@
       host.appendChild(make("span", "mega-loading", "No categories available. Run the SQL migration."));
       return;
     }
+
     categoryTree.forEach(root => {
       const group = make("div", "mega-root-group");
       const select = make("button", "mega-root-select", root.name);
       select.type = "button";
-      select.addEventListener("click", () => chooseCategory(root.id, root.name));
+      select.setAttribute("aria-haspopup", "true");
+      select.setAttribute("aria-expanded", "false");
       const toggle = make("button", "mega-root-toggle", "▾");
       toggle.type = "button";
-      toggle.setAttribute("aria-label", "Open " + root.name + " menu");
-      toggle.addEventListener("click", () => {
-        const alreadyOpen = !panel.hidden && panel.dataset.rootId === String(root.id);
-        document.querySelectorAll(".mega-root-group").forEach(node => node.classList.remove("is-open"));
-        if (alreadyOpen) { panel.hidden = true; return; }
-        group.classList.add("is-open");
-        panel.dataset.rootId = String(root.id);
-        panel.replaceChildren();
-        if (!root.children.length) panel.appendChild(make("p", "mega-menu-empty", "No subcategories yet."));
-        root.children.forEach(child => {
-          const column = make("div", "mega-menu-column");
-          const childButton = make("button", "mega-child-title", child.name);
-          childButton.type = "button";
-          childButton.addEventListener("click", () => chooseCategory(child.id, child.name));
-          column.appendChild(childButton);
-          child.children.forEach(leaf => {
-            const leafButton = make("button", "", leaf.name);
-            leafButton.type = "button";
-            leafButton.addEventListener("click", () => chooseCategory(leaf.id, leaf.name));
-            column.appendChild(leafButton);
-          });
-          panel.appendChild(column);
-        });
-        panel.hidden = false;
-      });
+      toggle.setAttribute("aria-label", "Open " + root.name + " submenu");
+      toggle.setAttribute("aria-haspopup", "true");
+      toggle.setAttribute("aria-expanded", "false");
+      const open = () => openRootMenu(root, group, panel);
+      select.addEventListener("click", open);
+      toggle.addEventListener("click", open);
       group.append(select, toggle);
       host.appendChild(group);
     });
@@ -682,9 +726,12 @@
   }
 
   document.querySelector("[data-category-all]")?.addEventListener("click", () => chooseCategory(null, "All categories"));
-  document.querySelector("#megaMenuPanel")?.addEventListener("mouseleave", () => {
-    document.querySelector("#megaMenuPanel").hidden = true;
-    document.querySelectorAll(".mega-root-group").forEach(node => node.classList.remove("is-open"));
+  document.addEventListener("click", event => {
+    const nav = document.querySelector("#categoryNavigation");
+    if (nav && !nav.contains(event.target)) closeMegaMenu();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") closeMegaMenu();
   });
   document.querySelectorAll("[data-region]").forEach(button => {
     button.addEventListener("click", () => {

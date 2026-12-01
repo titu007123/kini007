@@ -166,3 +166,28 @@
 
 /* The author-defined grid display must not override the HTML hidden attribute. */
 .mega-menu-panel[hidden]{display:none!important}
+
+/* Reliable multi-level mega-menu navigation */
+.mega-category-nav{z-index:30}
+.mega-nav-inner{position:relative}
+.mega-category-items{overscroll-behavior-x:contain;scrollbar-width:none}
+.mega-category-items::-webkit-scrollbar{display:none}
+.mega-menu-panel{z-index:50;align-items:start;grid-auto-flow:row}
+.mega-menu-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid #e5edf0}
+.mega-menu-heading strong{font-size:15px;color:var(--ink)}
+.mega-view-all{border:0;background:#e8fbf6;color:#087b70;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:800;cursor:pointer}
+.mega-menu-column{min-width:0}
+.mega-menu-branch{min-width:0}
+.mega-menu-column .mega-child-title{font-weight:800;color:#163d49;padding:8px 0}
+.mega-menu-nested{padding-left:12px;border-left:1px solid #e3ecef;margin-left:3px}
+.mega-menu-column .mega-nested-category{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 0;color:#536b78;font-size:12px;cursor:pointer}
+.mega-menu-column button:hover{color:#008f86;text-decoration:underline}
+.mega-root-group.is-open{background:#e8fbf6}
+.mega-root-group.is-open .mega-root-select{color:#087b70}
+.mega-root-toggle[aria-expanded="true"]{color:#087b70;transform:rotate(180deg)}
+@media(max-width:850px){.mega-menu-panel{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px;gap:14px}}
+@media(max-width:560px){.mega-menu-panel{grid-template-columns:1fr;max-height:65vh;overflow:auto}.mega-menu-heading{position:sticky;top:-16px;background:#fff;z-index:2;padding:8px 0}}
+.dark-mode .mega-menu-heading{border-color:#294653}
+.dark-mode .mega-menu-heading strong{color:#d6e7eb}
+.dark-mode .mega-view-all{background:#173e45;color:#7ee6d7}
+.dark-mode .mega-menu-nested{border-color:#294653}
