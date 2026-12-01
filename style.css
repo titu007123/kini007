@@ -191,3 +191,16 @@
 .dark-mode .mega-menu-heading strong{color:#d6e7eb}
 .dark-mode .mega-view-all{background:#173e45;color:#7ee6d7}
 .dark-mode .mega-menu-nested{border-color:#294653}
+
+
+/* KINI007 Flat Category Navigation: wrap all Main Categories into visible rows. */
+.mega-nav-inner{align-items:center;flex-wrap:wrap}
+.mega-category-items{display:flex;flex:1 1 100%;flex-wrap:wrap;align-items:center;overflow:visible;min-width:0;width:100%;gap:5px 8px}
+.mega-root-group{flex:0 0 auto}
+.mega-root-select{white-space:normal;text-align:left}
+@media(max-width:560px){
+  .mega-nav-inner{flex-direction:column;align-items:stretch}
+  .mega-category-items{flex:1 1 auto;width:100%;overflow:visible;flex-wrap:wrap}
+  .mega-root-group{max-width:100%}
+  .mega-root-select{white-space:normal;text-align:left}
+}

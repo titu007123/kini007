@@ -204,17 +204,21 @@
       const group = make("div", "mega-root-group");
       const select = make("button", "mega-root-select", root.name);
       select.type = "button";
-      select.setAttribute("aria-haspopup", "true");
-      select.setAttribute("aria-expanded", "false");
-      const toggle = make("button", "mega-root-toggle", "▾");
-      toggle.type = "button";
-      toggle.setAttribute("aria-label", "Open " + root.name + " submenu");
-      toggle.setAttribute("aria-haspopup", "true");
-      toggle.setAttribute("aria-expanded", "false");
       select.setAttribute("aria-label", "Show products in " + root.name);
       select.addEventListener("click", () => chooseCategory(root.id, root.name));
-      toggle.addEventListener("click", () => openRootMenu(root, group, panel));
-      group.append(select, toggle);
+      group.appendChild(select);
+      // Flat categories have no submenu; only show an arrow when children exist.
+      if (root.children.length) {
+        select.setAttribute("aria-haspopup", "true");
+        select.setAttribute("aria-expanded", "false");
+        const toggle = make("button", "mega-root-toggle", "▾");
+        toggle.type = "button";
+        toggle.setAttribute("aria-label", "Open " + root.name + " submenu");
+        toggle.setAttribute("aria-haspopup", "true");
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.addEventListener("click", () => openRootMenu(root, group, panel));
+        group.appendChild(toggle);
+      }
       host.appendChild(group);
     });
   }
