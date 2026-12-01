@@ -347,13 +347,13 @@
       if(ch==='"' && quoted && next==='"'){cell+='"';i++;}
       else if(ch==='"'){quoted=!quoted;}
       else if(ch===',' && !quoted){row.push(cell.trim());cell="";}
-      else if((ch==="\\n" || ch==="\\r") && !quoted){if(ch==="\\r"&&next==="\\n")i++;row.push(cell.trim());if(row.some(v=>v!==""))rows.push(row);row=[];cell="";}
+      else if((ch==="\n" || ch==="\r") && !quoted){if(ch==="\r"&&next==="\n")i++;row.push(cell.trim());if(row.some(v=>v!==""))rows.push(row);row=[];cell="";}
       else cell+=ch;
     }
     row.push(cell.trim());if(row.some(v=>v!==""))rows.push(row);
     if(quoted) throw new Error("CSV-তে quotation mark অসম্পূর্ণ।");
     if(rows.length<2) throw new Error("কমপক্ষে একটি data row-সহ CSV দিন।");
-    const headers=rows[0].map(v=>v.toLowerCase().replace(/[\\s-]+/g,"_"));
+    const headers=rows[0].map(v=>v.toLowerCase().replace(/[\s-]+/g,"_"));
     return rows.slice(1).map((values,index)=>{
       const obj={};headers.forEach((h,i)=>obj[h]=values[i]??"");obj.__line=index+2;return obj;
     });
@@ -381,7 +381,7 @@
       const key=platform.toLowerCase()+"::"+orderId.toLowerCase();
       if(seen.has(key)){invalid.push(`লাইন ${line}: একই CSV-তে duplicate order_id।`);return;}seen.add(key);
       const productId=commissionValue(r,["product_id"]);
-      valid.push({platform,network_order_id:orderId,order_date:commissionValue(r,["order_date","date","transaction_date","sale_date"])||null,product_id:/^\\d+$/.test(productId)?Number(productId):null,product_name:commissionValue(r,["product_name","item_name","product","item"])||null,sale_amount:sale,commission_amount:commission,currency:(commissionValue(r,["currency","currency_code"])||"USD").toUpperCase(),status,click_ref:commissionValue(r,["click_ref","sub_id","tracking_id","click_id"])||null,source_file:$("commissionCsvFile").files?.[0]?.name||null});
+      valid.push({platform,network_order_id:orderId,order_date:commissionValue(r,["order_date","date","transaction_date","sale_date"])||null,product_id:/^\d+$/.test(productId)?Number(productId):null,product_name:commissionValue(r,["product_name","item_name","product","item"])||null,sale_amount:sale,commission_amount:commission,currency:(commissionValue(r,["currency","currency_code"])||"USD").toUpperCase(),status,click_ref:commissionValue(r,["click_ref","sub_id","tracking_id","click_id"])||null,source_file:$("commissionCsvFile").files?.[0]?.name||null});
     });
     return {valid,invalid};
   }
@@ -396,7 +396,7 @@
     commissionPreview=[];$("commissionImport").disabled=true;$("commissionClear").disabled=!file;
     if(!file){$("commissionCsvSummary").textContent="এখনো কোনো Commission CSV নির্বাচন করা হয়নি।";return;}
     try{
-      const raw=(await file.text()).replace(/^\\uFEFF/,"");
+      const raw=(await file.text()).replace(/^\uFEFF/,"");
       const parsed=parseCommissionCsv(raw),result=normalizeCommissionRows(parsed);
       commissionPreview=result.valid;renderCommissionPreview(result.valid);
       $("commissionCsvSummary").textContent=`মোট row: ${parsed.length} | Import করা যাবে: ${result.valid.length} | বাদ যাবে: ${result.invalid.length}${result.invalid.length?" | "+result.invalid.slice(0,3).join(" ; "):""}`;
@@ -406,8 +406,8 @@
   }
   function clearCommissionCsv(){commissionPreview=[];$("commissionCsvFile").value="";$("commissionCsvSummary").textContent="এখনো কোনো Commission CSV নির্বাচন করা হয়নি।";$("commissionMessage").textContent="";$("commissionImport").disabled=true;$("commissionClear").disabled=true;renderCommissionPreview([]);}
   function downloadCommissionTemplate(){
-    const content="platform,order_id,order_date,product_id,product_name,sale_amount,commission_amount,currency,status,click_ref\\nAmazon,TEST-ORDER-001,2026-12-01,,Sample Product,100.00,5.00,USD,pending,subid-001\\n";
-    const blob=new Blob(["\\uFEFF"+content],{type:"text/csv;charset=utf-8;"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    const content="platform,order_id,order_date,product_id,product_name,sale_amount,commission_amount,currency,status,click_ref\nAmazon,TEST-ORDER-001,2026-12-01,,Sample Product,100.00,5.00,USD,pending,subid-001\n";
+    const blob=new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8;"}),url=URL.createObjectURL(blob),a=document.createElement("a");
     a.href=url;a.download="kini007-affiliate-commission-template.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
   }
   async function importCommissions(){
@@ -444,7 +444,7 @@
     const cols=["platform","network_order_id","order_date","product_id","product_name","sale_amount","commission_amount","currency","status","click_ref"];
     const cell=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
     const lines=[cols.map(cell).join(",")];commissionRows.forEach(r=>lines.push(cols.map(c=>cell(r[c])).join(",")));
-    const blob=new Blob(["\\uFEFF"+lines.join("\\r\\n")],{type:"text/csv;charset=utf-8;"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    const blob=new Blob(["\uFEFF"+lines.join("\r\n")],{type:"text/csv;charset=utf-8;"}),url=URL.createObjectURL(blob),a=document.createElement("a");
     a.href=url;a.download="kini007-affiliate-commissions.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
   }
 
