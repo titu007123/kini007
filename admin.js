@@ -4,7 +4,7 @@
   const clientLib = window.supabase;
   const $ = (id) => document.getElementById(id);
   const loginShell = $("loginShell"), appShell = $("appShell");
-  let db = null, currentUser = null, products = [], stores = [];
+  let db = null, currentUser = null, products = [], stores = [], categories = [];
   let csvRows = [];
 let csvValidRows = [];
   const showMessage = (id, msg, ok=false) => { const el=$(id); if(el){el.textContent=msg;el.style.color=ok?"#087b5e":"#c24141";} };
@@ -24,10 +24,10 @@ let csvValidRows = [];
     loginShell.hidden=true;appShell.hidden=false;$('adminEmail').textContent=user.email||"Admin";
     await refreshAll();
   }
-  async function refreshAll(){ globalMessage(""); await Promise.all([loadProducts(),loadStores()]); updateStats(); }
+  async function refreshAll(){ globalMessage(""); await Promise.all([loadProducts(),loadStores(),loadCategories()]); updateStats(); }
   async function loadProducts(){
-    const {data,error}=await db.from("products").select("id,name,description,category,brand,price,currency,image_url,product_url,platform,region,is_active,created_at").order("created_at",{ascending:false}).limit(1000);
-    if(error) throw error; products=data||[]; renderProducts(); updateStats();
+    const {data,error}=await db.from("products").select("id,name,description,category,subcategory,category_id,brand,price,currency,image_url,product_url,platform,region,is_active,created_at").order("created_at",{ascending:false}).limit(1000);
+    if(error) throw error; products=data||[]; renderProducts(); renderCategories(); updateStats();
   }
   async function loadStores(){
     const {data,error}=await db.from("stores").select("id,name,website_url,integration_type,affiliate_url,notes,is_active,created_at").order("created_at",{ascending:false});
@@ -38,14 +38,14 @@ let csvValidRows = [];
   }
   function renderProducts(){
     const q=$('productSearch').value.trim().toLocaleLowerCase();
-    const list=products.filter(p=>[p.name,p.brand,p.platform,p.category].join(" ").toLocaleLowerCase().includes(q));
+    const list=products.filter(p=>[p.name,p.brand,p.platform,p.category,p.subcategory,categoryPath(categories.find(item=>String(item.id)===String(p.category_id))||{name:""})].join(" ").toLocaleLowerCase().includes(q));
     $('productTotal').textContent=`${list.length} টি পণ্য`;
     const tbody=$('productRows');tbody.replaceChildren();
     if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=6;td.textContent='কোনো পণ্য পাওয়া যায়নি।';tr.append(td);tbody.append(tr);return;}
     list.forEach(p=>{
       const tr=document.createElement('tr');
       const name=document.createElement('td');name.innerHTML=`<strong>${esc(p.name)}</strong><span class="subtext">${esc(p.brand||'')}</span>`;
-      const cat=document.createElement('td');cat.textContent=p.category||'—';
+      const cat=document.createElement('td');const assigned=categories.find(item=>String(item.id)===String(p.category_id));cat.textContent=assigned?categoryPath(assigned):(p.category||'—');
       const price=document.createElement('td');price.textContent=p.price==null?'—':`${Number(p.price).toLocaleString()} ${p.currency||'BDT'}`;
       const platform=document.createElement('td');platform.textContent=p.platform||'—';
       const state=document.createElement('td');state.innerHTML=p.is_active?'<span class="status-pill">Active</span>':'<span class="status-pill off">Inactive</span>';
@@ -71,12 +71,141 @@ let csvValidRows = [];
     });
   }
   function fillStoreOptions(){const dl=$('storeOptions');dl.replaceChildren();stores.filter(s=>s.is_active).forEach(s=>{const o=document.createElement('option');o.value=s.name;dl.append(o);});}
-  function showView(view){document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==`view-${view}`);document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('pageTitle').textContent=({overview:'ড্যাশবোর্ড',products:'পণ্য পরিচালনা',stores:'স্টোর সংযোগ',import:'CSV Import'})[view]||'ড্যাশবোর্ড';}
+  async function loadCategories() {
+    const { data, error } = await db.from("product_categories")
+      .select("id,name,slug,parent_id,description,sort_order,is_active,created_at")
+      .order("sort_order", { ascending: true }).order("name", { ascending: true });
+    if (error) throw error;
+    categories = data || [];
+    renderCategories();
+    fillCategorySelects();
+  }
+  function categoryDepth(item) {
+    let depth = 0, parentId = item.parent_id, guard = 0;
+    while (parentId && guard++ < 4) {
+      const parent = categories.find(row => String(row.id) === String(parentId));
+      if (!parent) break;
+      depth++; parentId = parent.parent_id;
+    }
+    return depth;
+  }
+  function categoryPath(item) {
+    const names = [item.name];
+    let parentId = item.parent_id, guard = 0;
+    while (parentId && guard++ < 4) {
+      const parent = categories.find(row => String(row.id) === String(parentId));
+      if (!parent) break;
+      names.unshift(parent.name); parentId = parent.parent_id;
+    }
+    return names.join(" › ");
+  }
+  function fillCategorySelects(selectedId) {
+    const productSelect = $("pCategoryId"), parentSelect = $("cParent");
+    if (productSelect) {
+      productSelect.replaceChildren(new Option("— Category নির্বাচন করুন —", ""));
+      categories.filter(item => item.is_active).forEach(item => {
+        productSelect.add(new Option("　".repeat(categoryDepth(item)) + categoryPath(item), String(item.id)));
+      });
+      if (selectedId != null) productSelect.value = String(selectedId);
+    }
+    if (parentSelect) {
+      parentSelect.replaceChildren(new Option("— Main Category (no parent) —", ""));
+      categories.forEach(item => parentSelect.add(new Option(categoryPath(item), String(item.id))));
+    }
+  }
+  function renderCategories() {
+    const tbody = $("categoryRows");
+    if (!tbody) return;
+    const query = ($("categorySearch")?.value || "").trim().toLowerCase();
+    const counts = new Map();
+    products.forEach(product => {
+      let current = categories.find(item => String(item.id) === String(product.category_id));
+      let guard = 0;
+      while (current && guard++ < 4) {
+        counts.set(String(current.id), (counts.get(String(current.id)) || 0) + 1);
+        current = current.parent_id
+          ? categories.find(item => String(item.id) === String(current.parent_id))
+          : null;
+      }
+    });
+    const visible = categories.filter(item => !query ||
+      [item.name, item.slug, categoryPath(item)].join(" ").toLowerCase().includes(query));
+    $("categoryTotal").textContent = visible.length + " / " + categories.length + " categories";
+    tbody.replaceChildren();
+    visible.forEach(item => {
+      const tr = document.createElement("tr");
+      const name = document.createElement("td");
+      name.innerHTML = '<span class="category-depth" style="--depth:' + categoryDepth(item) + '"></span><span class="category-level">L' + (categoryDepth(item)+1) + '</span> <strong>' + esc(item.name) + '</strong>';
+      const slug = document.createElement("td"); slug.innerHTML = '<span class="category-slug">' + esc(item.slug) + '</span>';
+      const count = document.createElement("td"); count.textContent = counts.get(String(item.id)) || 0;
+      const state = document.createElement("td"); state.innerHTML = item.is_active ? '<span class="status-pill">Active</span>' : '<span class="status-pill off">Hidden</span>';
+      const actions = document.createElement("td"); actions.className = "category-actions";
+      const edit = document.createElement("button"); edit.textContent = "Edit"; edit.addEventListener("click", () => openCategory(item));
+      const toggle = document.createElement("button"); toggle.textContent = item.is_active ? "Hide" : "Show"; toggle.addEventListener("click", () => toggleCategory(item));
+      const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger"; del.addEventListener("click", () => deleteCategory(item));
+      actions.append(edit, toggle, del); tr.append(name, slug, count, state, actions); tbody.append(tr);
+    });
+  }
+  function openCategory(item) {
+    $("categoryForm").reset(); $("categoryId").value = "";
+    fillCategorySelects(); $("cActive").checked = true; $("cSort").value = "100";
+    $("categoryModalTitle").textContent = item ? "Edit Category" : "New Category";
+    if (item) {
+      $("categoryId").value = item.id; $("cName").value = item.name; $("cSlug").value = item.slug;
+      $("cParent").value = item.parent_id || ""; $("cDescription").value = item.description || "";
+      $("cSort").value = item.sort_order || 0; $("cActive").checked = !!item.is_active;
+    }
+    showMessage("categoryMessage", "", true); openModal("categoryModal");
+  }
+  async function saveCategory(event) {
+    event.preventDefault();
+    const id = $("categoryId").value, parentId = $("cParent").value || null;
+    if (id && parentId === id) { showMessage("categoryMessage", "নিজেকেই Parent Category করা যাবে না।"); return; }
+    const parent = parentId ? categories.find(item => String(item.id) === String(parentId)) : null;
+    if (parent && categoryDepth(parent) >= 2) { showMessage("categoryMessage", "সর্বোচ্চ তিনটি স্তর অনুমোদিত।"); return; }
+    let ancestor = parent, cycleGuard = 0;
+    while (ancestor && cycleGuard++ < 4) {
+      if (id && String(ancestor.id) === String(id)) { showMessage("categoryMessage", "নিজের Descendant-কে Parent করা যাবে না।"); return; }
+      ancestor = ancestor.parent_id ? categories.find(item => String(item.id) === String(ancestor.parent_id)) : null;
+    }
+    const slug = $("cSlug").value.trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) { showMessage("categoryMessage", "Slug ইংরেজি ছোট হাতের অক্ষর, সংখ্যা ও hyphen দিয়ে লিখুন।"); return; }
+    const payload = { name: $("cName").value.trim(), slug, parent_id: parentId,
+      description: $("cDescription").value.trim() || null,
+      sort_order: Number($("cSort").value || 0), is_active: $("cActive").checked };
+    $("saveCategoryBtn").disabled = true;
+    const result = id
+      ? await db.from("product_categories").update(payload).eq("id", id)
+      : await db.from("product_categories").insert(payload);
+    $("saveCategoryBtn").disabled = false;
+    if (result.error) { showMessage("categoryMessage", "সংরক্ষণ হয়নি: " + result.error.message); return; }
+    closeModal("categoryModal"); await loadCategories(); globalMessage("Category সংরক্ষণ হয়েছে।");
+  }
+  async function toggleCategory(item) {
+    const { error } = await db.from("product_categories").update({ is_active: !item.is_active }).eq("id", item.id);
+    if (error) { globalMessage("Category পরিবর্তন হয়নি: " + error.message); return; }
+    await loadCategories();
+  }
+  async function deleteCategory(item) {
+    const hasChildren = categories.some(child => String(child.parent_id) === String(item.id));
+    const hasProducts = products.some(product => String(product.category_id) === String(item.id));
+    if (hasChildren || hasProducts) { globalMessage("এই Category-তে Subcategory বা Product আছে। আগে সেগুলো অন্যত্র সরান।"); return; }
+    if (!confirm('"' + item.name + '" Category মুছে ফেলবেন?')) return;
+    const { error } = await db.from("product_categories").delete().eq("id", item.id);
+    if (error) { globalMessage("Category মুছে ফেলা যায়নি: " + error.message); return; }
+    await loadCategories(); globalMessage("Category মুছে ফেলা হয়েছে।");
+  }
+
+  function showView(view){if(view==='categories')loadCategories().catch(err=>globalMessage('Category লোড হয়নি: '+err.message));document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==`view-${view}`);document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('pageTitle').textContent=({overview:'ড্যাশবোর্ড',products:'পণ্য পরিচালনা',categories:'Category Management',stores:'স্টোর সংযোগ',import:'CSV Import'})[view]||'ড্যাশবোর্ড';}
   function openModal(id){$(id).hidden=false;} function closeModal(id){$(id).hidden=true;}
-  function resetProductForm(){ $('productForm').reset();$('productId').value='';$('pActive').checked=true;$('productModalTitle').textContent='নতুন পণ্য যোগ করুন';showMessage('productMessage','',true); }
-  function openProduct(p=null){resetProductForm();if(p){$('productId').value=p.id;$('pName').value=p.name||'';$('pDescription').value=p.description||'';$('pCategory').value=p.category||'other';$('pSubcategory').value=p.subcategory||'';$('pBrand').value=p.brand||'';$('pPrice').value=p.price??'';$('pCurrency').value=p.currency||'BDT';$('pRegion').value=p.region||'Bangladesh';$('pPlatform').value=p.platform||'';$('pImage').value=p.image_url||'';$('pUrl').value=p.product_url||'';$('pActive').checked=!!p.is_active;$('productModalTitle').textContent='পণ্য পরিবর্তন করুন';}openModal('productModal'); }
+  function resetProductForm(){ $('productForm').reset();$('productId').value='';$('pActive').checked=true;fillCategorySelects();$('productModalTitle').textContent='নতুন পণ্য যোগ করুন';showMessage('productMessage','',true); }
+  function openProduct(p=null){resetProductForm();if(p){$('productId').value=p.id;$('pName').value=p.name||'';$('pDescription').value=p.description||'';$('pCategoryId').value=p.category_id==null?'':String(p.category_id);$('pBrand').value=p.brand||'';$('pPrice').value=p.price??'';$('pCurrency').value=p.currency||'BDT';$('pRegion').value=p.region||'Bangladesh';$('pPlatform').value=p.platform||'';$('pImage').value=p.image_url||'';$('pUrl').value=p.product_url||'';$('pActive').checked=!!p.is_active;$('productModalTitle').textContent='পণ্য পরিবর্তন করুন';}openModal('productModal'); }
   async function saveProduct(e){e.preventDefault();const id=$('productId').value;const image=safeWebUrl($('pImage').value),url=safeWebUrl($('pUrl').value);if($('pImage').value&&!image){showMessage('productMessage','সঠিক http/https Image URL দিন।');return;}if($('pUrl').value&&!url){showMessage('productMessage','সঠিক http/https Shopping URL দিন।');return;}
-    const payload={name:$('pName').value.trim(),description:$('pDescription').value.trim()||null,category:$('pCategory').value,subcategory:$('pSubcategory').value.trim()||null,brand:$('pBrand').value.trim()||null,price:$('pPrice').value===''?null:Number($('pPrice').value),currency:$('pCurrency').value,image_url:image||null,product_url:url||null,platform:$('pPlatform').value.trim()||null,region:$('pRegion').value,is_active:$('pActive').checked};
+    const selectedCategory=categories.find(item=>String(item.id)===$('pCategoryId').value);
+    if(!selectedCategory){showMessage('productMessage','একটি Category নির্বাচন করুন।');return;}
+    let rootCategory=selectedCategory,guard=0;
+    while(rootCategory.parent_id&&guard++<4){const parent=categories.find(item=>String(item.id)===String(rootCategory.parent_id));if(!parent)break;rootCategory=parent;}
+    const payload={name:$('pName').value.trim(),description:$('pDescription').value.trim()||null,category:rootCategory.slug,subcategory:selectedCategory.id===rootCategory.id?null:selectedCategory.slug,category_id:selectedCategory.id,brand:$('pBrand').value.trim()||null,price:$('pPrice').value===''?null:Number($('pPrice').value),currency:$('pCurrency').value,image_url:image||null,product_url:url||null,platform:$('pPlatform').value.trim()||null,region:$('pRegion').value,is_active:$('pActive').checked};
     $('saveProductBtn').disabled=true;showMessage('productMessage','সংরক্ষণ হচ্ছে…',true);
     const result=id?await db.from('products').update(payload).eq('id',id):await db.from('products').insert(payload);
     $('saveProductBtn').disabled=false;if(result.error){showMessage('productMessage','সংরক্ষণ হয়নি: '+result.error.message);return;}
@@ -218,7 +347,10 @@ let csvValidRows = [];
   $('logoutBtn').addEventListener('click',logout);
   document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.goto)));
-  $('newProductBtn').addEventListener('click',()=>openProduct());$('newStoreBtn').addEventListener('click',()=>{$('storeForm').reset();$('sActive').checked=true;showMessage('storeMessage','',true);openModal('storeModal');});
+  $('newProductBtn').addEventListener('click',()=>openProduct());
+  $('newCategoryBtn').addEventListener('click',()=>openCategory(null));
+  $('categoryForm').addEventListener('submit',saveCategory);
+  $('categorySearch').addEventListener('input',renderCategories);$('newStoreBtn').addEventListener('click',()=>{$('storeForm').reset();$('sActive').checked=true;showMessage('storeMessage','',true);openModal('storeModal');});
   $('productForm').addEventListener('submit',saveProduct);$('storeForm').addEventListener('submit',saveStore);$('productSearch').addEventListener('input',renderProducts);
   if ($('csvFileInput')) $('csvFileInput').addEventListener('change',e=>handleCsvFile(e.target.files?.[0]));
 if ($('importCsvBtn')) $('importCsvBtn').addEventListener('click',importCsv);
