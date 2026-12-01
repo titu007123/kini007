@@ -28,7 +28,7 @@
       .affiliate-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
       .affiliate-toolbar button,.affiliate-toolbar select{border:1px solid var(--border,#d9e2ec);border-radius:8px;padding:9px 13px;cursor:pointer;background:var(--panel,#fff);color:var(--text,#102a43);font:inherit}
       .affiliate-toolbar button{background:#102a43;color:white;border-color:#102a43}
-      .affiliate-toolbar button:disabled{opacity:.55;cursor:wait}
+      .affiliate-toolbar button:disabled{opacity:.55;cursor:wait}\n      .commission-status-control{display:flex;gap:6px;align-items:center;min-width:190px}\n      .commission-status-control select{max-width:120px;padding:7px;border:1px solid var(--border,#d9e2ec);border-radius:7px;background:var(--panel,#fff);color:var(--text,#102a43)}\n      .commission-status-control button{padding:7px 10px;border:0;border-radius:7px;background:#102a43;color:#fff;cursor:pointer}\n      .commission-status-control button:disabled{opacity:.55;cursor:wait}
       .affiliate-chart{width:100%;height:260px;display:block;overflow:visible}
       .affiliate-chart text{font:12px sans-serif;fill:var(--muted,#64748b)}
       .affiliate-chart .gridline{stroke:var(--border,#e2e8f0);stroke-width:1}
@@ -95,7 +95,7 @@
         <div class="affiliate-toolbar" style="justify-content:flex-start;margin-top:12px"><button type="button" id="commissionImport" disabled>Import Commissions</button><button type="button" id="commissionClear" disabled>Clear</button><button type="button" id="commissionExport">Export Commission CSV</button></div>
         <p class="affiliate-muted" id="commissionMessage" role="status"></p>
         <h3 style="margin-top:22px">Commission Records</h3>
-        <div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Order Date</th><th>Order ID</th><th>Product</th><th>Platform</th><th>Sale</th><th>Commission</th><th>Status</th></tr></thead><tbody id="commissionRows"><tr><td colspan="7">লোড হচ্ছে…</td></tr></tbody></table></div>
+        <div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Order Date</th><th>Order ID</th><th>Product</th><th>Platform</th><th>Sale</th><th>Commission</th><th>Status</th><th>Update Status</th></tr></thead><tbody id="commissionRows"><tr><td colspan="7">লোড হচ্ছে…</td></tr></tbody></table></div>
       </div>
       <p class="affiliate-muted" id="affiliateMessage" role="status"></p>
     `;
@@ -423,7 +423,7 @@
   }
   function formatMoney(value,currency){const n=Number(value||0);try{return new Intl.NumberFormat(undefined,{style:"currency",currency:currency||"USD"}).format(n);}catch{return n.toFixed(2)+" "+(currency||"USD");}}
   async function loadCommissions(){
-    const body=$("commissionRows");body.innerHTML='<tr><td colspan="7">লোড হচ্ছে…</td></tr>';
+    const body=$("commissionRows");body.innerHTML='<tr><td colspan="8">লোড হচ্ছে…</td></tr>';
     try{
       const {data,error}=await analyticsClient.from("affiliate_commissions").select("*").order("order_date",{ascending:false,nullsFirst:false}).limit(1000);
       if(error)throw error;commissionRows=data||[];
@@ -435,9 +435,40 @@
       $("commissionApproved").textContent=currencies.length===1?formatMoney(totals.approved,currencies[0]):String(totals.approved);
       $("commissionPaid").textContent=currencies.length===1?formatMoney(totals.paid,currencies[0]):String(totals.paid);
       body.replaceChildren();
-      commissionRows.forEach(r=>{const tr=document.createElement("tr");[r.order_date||"—",r.network_order_id,r.product_name||"—",r.platform, r.sale_amount==null?"—":formatMoney(r.sale_amount,r.currency),formatMoney(r.commission_amount,r.currency),r.status].forEach(v=>{const td=document.createElement("td");td.textContent=v??"—";tr.append(td);});body.append(tr);});
-      if(!commissionRows.length)body.innerHTML='<tr><td colspan="7">এখনো কোনো Commission Record নেই।</td></tr>';
+      commissionRows.forEach(r=>{
+        const tr=document.createElement("tr");
+        [r.order_date||"—",r.network_order_id,r.product_name||"—",r.platform,r.sale_amount==null?"—":formatMoney(r.sale_amount,r.currency),formatMoney(r.commission_amount,r.currency),r.status].forEach(v=>{const td=document.createElement("td");td.textContent=v??"—";tr.append(td);});
+        const actionCell=document.createElement("td");
+        const controls=document.createElement("div");controls.className="commission-status-control";
+        const select=document.createElement("select");select.setAttribute("aria-label","Commission status for "+r.network_order_id);
+        ["pending","approved","paid","reversed"].forEach(status=>{const option=document.createElement("option");option.value=status;option.textContent=status;option.selected=status===r.status;select.append(option);});
+        const save=document.createElement("button");save.type="button";save.textContent="Save";save.addEventListener("click",()=>updateCommissionStatus(r.id,select.value,save));
+        controls.append(select,save);actionCell.append(controls);tr.append(actionCell);body.append(tr);
+      });
+      if(!commissionRows.length)body.innerHTML='<tr><td colspan="8">এখনো কোনো Commission Record নেই।</td></tr>';
     }catch(err){body.innerHTML='<tr><td colspan="7">Commission table লোড হয়নি। Supabase SQL migration চালানো হয়েছে কি না দেখুন।</td></tr>';$("commissionMessage").textContent="Commission data load error: "+(err.message||err);}
+  }
+  async function updateCommissionStatus(id,status,button){
+    if(!["pending","approved","paid","reversed"].includes(status))return;
+    const record=commissionRows.find(r=>String(r.id)===String(id));
+    if(!record||record.status===status)return;
+    if(record.status==="paid"&&status!=="paid"){
+      $("commissionMessage").textContent="Paid Record-এর status সরাসরি পরিবর্তন করা যাবে না।";
+      return;
+    }
+    const labels={pending:"Pending",approved:"Approved",paid:"Paid",reversed:"Reversed"};
+    if(!confirm("Order "+record.network_order_id+"-এর status "+(labels[record.status]||record.status)+" থেকে "+labels[status]+" করবেন?"))return;
+    button.disabled=true;
+    try{
+      await verifyAdmin();
+      const {error}=await analyticsClient.from("affiliate_commissions").update({status}).eq("id",id);
+      if(error)throw error;
+      $("commissionMessage").textContent=record.network_order_id+": status "+labels[status]+" করা হয়েছে।";
+      await loadCommissions();
+    }catch(err){
+      $("commissionMessage").textContent="Status update ব্যর্থ: "+(err.message||err);
+      button.disabled=false;
+    }
   }
   function exportCommissions(){
     if(!commissionRows.length){$("commissionMessage").textContent="Export করার মতো Commission Record নেই।";return;}
