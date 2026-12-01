@@ -24,7 +24,7 @@ let csvValidRows = [];
     loginShell.hidden=true;appShell.hidden=false;$('adminEmail').textContent=user.email||"Admin";
     await refreshAll();
   }
-  async function refreshAll(){ globalMessage(""); await Promise.all([loadProducts(),loadStores()]); updateStats(); }
+  async function refreshAll(){ globalMessage(""); await Promise.all([loadProducts(),loadStores(),loadCategories()]); updateStats(); }
   async function loadProducts(){
     const {data,error}=await db.from("products").select("id,name,description,category,subcategory,category_id,brand,price,currency,image_url,product_url,platform,region,is_active,created_at").order("created_at",{ascending:false}).limit(1000);
     if(error) throw error; products=data||[]; renderProducts(); renderCategories(); updateStats();
