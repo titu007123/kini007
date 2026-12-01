@@ -27,7 +27,7 @@ let csvValidRows = [];
   async function refreshAll(){ globalMessage(""); await Promise.all([loadProducts(),loadStores()]); updateStats(); }
   async function loadProducts(){
     const {data,error}=await db.from("products").select("id,name,description,category,subcategory,category_id,brand,price,currency,image_url,product_url,platform,region,is_active,created_at").order("created_at",{ascending:false}).limit(1000);
-    if(error) throw error; products=data||[]; renderProducts(); updateStats();
+    if(error) throw error; products=data||[]; renderProducts(); renderCategories(); updateStats();
   }
   async function loadStores(){
     const {data,error}=await db.from("stores").select("id,name,website_url,integration_type,affiliate_url,notes,is_active,created_at").order("created_at",{ascending:false});
@@ -38,14 +38,14 @@ let csvValidRows = [];
   }
   function renderProducts(){
     const q=$('productSearch').value.trim().toLocaleLowerCase();
-    const list=products.filter(p=>[p.name,p.brand,p.platform,p.category].join(" ").toLocaleLowerCase().includes(q));
+    const list=products.filter(p=>[p.name,p.brand,p.platform,p.category,p.subcategory,categoryPath(categories.find(item=>String(item.id)===String(p.category_id))||{name:""})].join(" ").toLocaleLowerCase().includes(q));
     $('productTotal').textContent=`${list.length} টি পণ্য`;
     const tbody=$('productRows');tbody.replaceChildren();
     if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=6;td.textContent='কোনো পণ্য পাওয়া যায়নি।';tr.append(td);tbody.append(tr);return;}
     list.forEach(p=>{
       const tr=document.createElement('tr');
       const name=document.createElement('td');name.innerHTML=`<strong>${esc(p.name)}</strong><span class="subtext">${esc(p.brand||'')}</span>`;
-      const cat=document.createElement('td');cat.textContent=p.category||'—';
+      const cat=document.createElement('td');const assigned=categories.find(item=>String(item.id)===String(p.category_id));cat.textContent=assigned?categoryPath(assigned):(p.category||'—');
       const price=document.createElement('td');price.textContent=p.price==null?'—':`${Number(p.price).toLocaleString()} ${p.currency||'BDT'}`;
       const platform=document.createElement('td');platform.textContent=p.platform||'—';
       const state=document.createElement('td');state.innerHTML=p.is_active?'<span class="status-pill">Active</span>':'<span class="status-pill off">Inactive</span>';
