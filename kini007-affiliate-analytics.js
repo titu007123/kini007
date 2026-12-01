@@ -443,7 +443,8 @@
         const select=document.createElement("select");select.setAttribute("aria-label","Commission status for "+r.network_order_id);
         ["pending","approved","paid","reversed"].forEach(status=>{const option=document.createElement("option");option.value=status;option.textContent=status;option.selected=status===r.status;select.append(option);});
         const save=document.createElement("button");save.type="button";save.textContent="Save";save.addEventListener("click",()=>updateCommissionStatus(r.id,select.value,save));
-        controls.append(select,save);actionCell.append(controls);tr.append(actionCell);body.append(tr);
+        const del=document.createElement("button");del.type="button";del.textContent="Delete Record";del.className="commission-delete-button";del.addEventListener("click",()=>deleteCommissionRecord(r.id,del));
+        controls.append(select,save);actionCell.append(controls,del);tr.append(actionCell);body.append(tr);
       });
       if(!commissionRows.length)body.innerHTML='<tr><td colspan="8">এখনো কোনো Commission Record নেই।</td></tr>';
     }catch(err){body.innerHTML='<tr><td colspan="8">Commission table লোড হয়নি। Supabase SQL migration চালানো হয়েছে কি না দেখুন।</td></tr>';$("commissionMessage").textContent="Commission data load error: "+(err.message||err);}
