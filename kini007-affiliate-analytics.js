@@ -446,7 +446,7 @@
         controls.append(select,save);actionCell.append(controls);tr.append(actionCell);body.append(tr);
       });
       if(!commissionRows.length)body.innerHTML='<tr><td colspan="8">এখনো কোনো Commission Record নেই।</td></tr>';
-    }catch(err){body.innerHTML='<tr><td colspan="7">Commission table লোড হয়নি। Supabase SQL migration চালানো হয়েছে কি না দেখুন।</td></tr>';$("commissionMessage").textContent="Commission data load error: "+(err.message||err);}
+    }catch(err){body.innerHTML='<tr><td colspan="8">Commission table লোড হয়নি। Supabase SQL migration চালানো হয়েছে কি না দেখুন।</td></tr>';$("commissionMessage").textContent="Commission data load error: "+(err.message||err);}
   }
   async function updateCommissionStatus(id,status,button){
     if(!["pending","approved","paid","reversed"].includes(status))return;
