@@ -474,17 +474,23 @@
       }
       const explicitLegacyRoot = legacyRootSlug(product);
       const legacyRootConflict = Boolean(explicitLegacyRoot && selectedRoot && explicitLegacyRoot !== selectedRoot.slug);
-      // Imported legacy products can have a stale but valid category_id. If their
-      // explicit category text says TECH/FASHION/HOME, do not let that stale ID
-      // leak the product into a different main category.
+      // When a product has explicit legacy category metadata, use that metadata
+      // as the source of truth even if category_id points to an existing but stale
+      // category row. Previously we only handled the conflicting-root case, which
+      // still hid correctly labelled TECH/FASHION products when the stale ID did
+      // not belong to the selected category.
       const categoryMatch = !categoryFilterId
         ? true
-        : isAudioChild
-          ? (detectedAudioType
-              ? detectedAudioType === selectedCategory.slug
-              : legacyRootConflict ? legacyMatch : (Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch)))
-          : legacyRootConflict
-            ? legacyMatch
+        : explicitLegacyRoot
+          ? (explicitLegacyRoot !== selectedRoot?.slug
+              ? false
+              : isAudioChild && detectedAudioType
+                ? detectedAudioType === selectedCategory.slug
+                : legacyMatch)
+          : isAudioChild
+            ? (detectedAudioType
+                ? detectedAudioType === selectedCategory.slug
+                : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch))
             : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch);
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
