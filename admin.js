@@ -78,6 +78,7 @@ let csvValidRows = [];
     if (error) throw error;
     categories = data || [];
     renderCategories();
+    renderProducts();
     fillCategorySelects();
   }
   function categoryDepth(item) {
