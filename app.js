@@ -234,8 +234,9 @@
       root = parent;
     }
 
-    const category = normalize(product.category).replace(/[^a-z0-9]+/g, "-");
-    const subcategory = normalize(product.subcategory).replace(/[^a-z0-9]+/g, "-");
+    const slugify = value => normalize(value).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const category = slugify(product.category);
+    const subcategory = slugify(product.subcategory);
     const title = normalize(product.name);
     const metadata = normalize([
       product.description, product.brand, product.platform,
@@ -243,10 +244,30 @@
     ].join(" "));
     const allText = [title, metadata, category, subcategory].join(" ");
 
-    // A stale/non-null category_id must not prevent legacy product records
-    // from matching the current taxonomy by their own category metadata.
+    // Explicit legacy category metadata takes precedence over stale category_id.
+    const rootAliases = {
+      electronics: ["electronics", "electronic", "tech", "technology", "mobile", "mobiles", "smartphones", "smartphone"],
+      fashion: ["fashion", "clothing", "apparel"],
+      "home-living": ["home", "home-living", "home-living"],
+      "beauty-personal-care": ["beauty", "personal-care"],
+      "health-wellness": ["health", "fitness", "wellness"],
+      "sports-outdoors": ["sports", "sport", "outdoors"],
+      "books-education": ["books", "book", "study", "education"],
+      automotive: ["automotive", "automobile", "car", "cars", "motorcycle"],
+      "jewelry-watches": ["jewelry", "jewellery", "diamond", "watches", "watch"],
+      gaming: ["gaming", "games"]
+    };
+    const knownRoots = Object.entries(rootAliases);
+    const explicitRoot = [category, subcategory].map(value => {
+      const tokens = value.split("-").filter(Boolean);
+      return knownRoots.find(([, aliases]) =>
+        aliases.some(alias => value === slugify(alias) || tokens.includes(alias))
+      )?.[0] || null;
+    }).find(Boolean);
+    if (explicitRoot && explicitRoot !== root.slug) return false;
+
     if (String(product.category_id) === String(node.id)) return true;
-    if (subcategory === node.slug || subcategory === node.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")) return true;
+    if (subcategory === node.slug || subcategory === slugify(node.name)) return true;
 
     const childKeywords = {
       "android-phones": ["android", "samsung", "galaxy", "pixel", "redmi", "xiaomi", "oneplus", "vivo", "oppo", "realme", "blackview", "unihertz", "infinix", "tecno", "motorola", "huawei", "honor", "poco", "iqoo", "nubia", "nothing phone"],
@@ -262,53 +283,41 @@
       sneakers: ["sneaker", "trainers"],
       boots: ["boot"],
       sandals: ["sandal", "flip flop"],
-      "men-clothing": ["men", "mens", "men's"],
-      "women-clothing": ["women", "womens", "women's", "dress", "blouse"],
+      "men-clothing": ["men clothing", "mens clothing", "men's clothing"],
+      "women-clothing": ["women clothing", "womens clothing", "women's clothing", "dress", "blouse"],
       skincare: ["skincare", "skin care", "serum", "cleanser", "moisturizer", "sunscreen"],
       "kitchen-dining": ["kitchen", "cookware", "pan", "utensil", "tableware"],
       "gym-equipment": ["gym", "dumbbell", "weight", "fitness equipment"]
     };
-
-    const terms = childKeywords[node.slug] || [
-      node.slug.replace(/-/g, " "),
-      node.name.toLowerCase()
-    ];
+    const containsTerm = (textValue, term) => {
+      const escaped = normalize(term).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+      return new RegExp("(^|[^a-z0-9])" + escaped + "($|[^a-z0-9])", "i").test(textValue);
+    };
+    const terms = childKeywords[node.slug] || [node.slug.replace(/-/g, " "), node.name.toLowerCase()];
     const isAccessory = /\b(case|cover|screen protector|replacement|spare|ear ?tips?|silicone tips?|phone holder|phone mount)\b/i.test(allText);
 
     if (node.id !== root.id) {
       if (isAccessory && ["android-phones", "iphone", "wireless-earbuds", "over-ear-headphones", "wired-headphones"].includes(node.slug)) return false;
-      if (terms.some(term => allText.includes(normalize(term)))) return true;
-      return false;
+      return terms.some(term => containsTerm(allText, term));
     }
 
-    // Parent categories include all recognized legacy listings and any
-    // products whose old category/subcategory still identifies this family.
-    const aliases = {
-      smartphones: ["smartphones", "smartphone", "mobile", "mobiles", "phone", "phones"],
-      electronics: ["tech", "technology", "electronics", "electronic"],
-      fashion: ["fashion", "clothing"],
-      "home-living": ["home", "home-living"],
-      "beauty-personal-care": ["beauty"],
-      "health-wellness": ["health", "fitness", "wellness"],
-      "sports-outdoors": ["sports", "sport", "outdoors", "fitness"],
-      "books-education": ["books", "book", "study", "education"],
-      "islamic-lifestyle": ["islamic"],
-      "jewelry-watches": ["jewelry", "jewellery", "diamond", "watches"],
-      gaming: ["gaming", "games"]
+    // Root-category matching uses exact legacy category labels or product-type terms.
+    const exactAliases = rootAliases[root.slug] || [root.slug];
+    if (exactAliases.some(alias => category === slugify(alias) || subcategory === slugify(alias))) return true;
+
+    const rootKeywords = {
+      electronics: ["smartphone", "mobile phone", "android phone", "iphone", "tablet", "ipad", "laptop", "notebook", "computer", "monitor", "keyboard", "mouse", "camera", "television", "smart tv", "headphone", "earphone", "earbud", "speaker", "router", "wifi", "smartwatch", "charger", "power bank", "projector", "car stereo"],
+      fashion: ["clothing", "apparel", "dress", "shirt", "trouser", "jeans", "jacket", "cardigan", "shoe", "sneaker", "slipper", "sandal", "handbag", "wallet"],
+      "home-living": ["furniture", "kitchenware", "cookware", "bedding", "lamp", "lighting", "home decor"],
+      "beauty-personal-care": ["skincare", "makeup", "cosmetic", "moisturizer", "sunscreen", "shampoo", "perfume"],
+      "health-wellness": ["medical device", "fitness tracker", "massage gun", "blood pressure monitor"],
+      "sports-outdoors": ["sportswear", "camping", "hiking", "cycling", "gym equipment"],
+      "books-education": ["textbook", "novel", "workbook", "stationery", "educational book"],
+      automotive: ["car accessory", "motorcycle accessory", "car stereo", "dash cam"],
+      "jewelry-watches": ["jewelry", "jewellery", "wristwatch", "watch strap", "diamond"],
+      gaming: ["gaming console", "game controller", "gaming keyboard", "gaming mouse"]
     };
-    const accepted = aliases[root.slug] || [root.slug];
-    if (accepted.includes(category) || accepted.includes(subcategory)) return true;
-
-    if (root.slug === "smartphones") {
-      return childKeywords["android-phones"].some(term => allText.includes(normalize(term))) ||
-        childKeywords.iphone.some(term => allText.includes(normalize(term))) ||
-        childKeywords["feature-phones"].some(term => allText.includes(normalize(term)));
-    }
-    if (root.slug === "headphones-earbuds") {
-      return ["wireless-earbuds", "over-ear-headphones", "wired-headphones"]
-        .some(slug => childKeywords[slug].some(term => allText.includes(normalize(term))));
-    }
-    return accepted.some(term => allText.includes(term));
+    return (rootKeywords[root.slug] || []).some(term => containsTerm(allText, term));
   }
 
   // Hide only exact duplicate listings in the homepage view. This does not
@@ -383,14 +392,16 @@
         ? classifyHeadphoneProduct(product, searchable)
         : null;
       const isAudioChild = audioSubcategories.includes(selectedCategory?.slug);
+      const categoryIdMatch = categoryFilterId && descendantIds.has(String(product.category_id));
       const categoryMatch = categoryFilterId
         ? (isAudioChild
             ? (detectedAudioType
                 ? detectedAudioType === selectedCategory.slug
-                : String(product.category_id) === String(selectedCategory.id) ||
+                : (categoryIdMatch || legacyCategoryMatch(product, categoryFilterId)) &&
                   legacyCategoryMatch(product, categoryFilterId))
-            : descendantIds.has(String(product.category_id)) ||
-              legacyCategoryMatch(product, categoryFilterId))
+            : categoryIdMatch
+              ? legacyCategoryMatch(product, categoryFilterId)
+              : legacyCategoryMatch(product, categoryFilterId))
         : true;
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
