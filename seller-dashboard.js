@@ -12,8 +12,8 @@
   function fillSellerCategories(selectedId=null) {
     const select=$("spCategory");
     select.replaceChildren(new Option("Select a category",""));
-    categories.filter(c=>c.is_active).forEach(c=>{
-      select.add(new Option(mapping().path(c,categories),String(c.id)));
+    categories.filter(c=>c.is_active && c.parent_id==null).forEach(c=>{
+      select.add(new Option(c.name,String(c.id)));
     });
     if(selectedId!=null) select.value=String(selectedId);
   }
@@ -109,7 +109,8 @@
     $("sellerProductId").value=p.id;
     $("spName").value=p.name||"";
     const resolvedCategory=mapping().resolve(p,categories);
-    fillSellerCategories(resolvedCategory?.id ?? null);
+    const mainCategory=resolvedCategory?mapping().rootOf(resolvedCategory,categories):null;
+    fillSellerCategories(mainCategory?.id ?? null);
     $("spBrand").value=p.brand||"";
     $("spPrice").value=p.price??"";
     $("spDescription").value=p.description||"";
@@ -159,9 +160,9 @@
     try {
       const imageUrl=await uploadImage(file);
       const videoUrl=await uploadVideo($("spVideo").files[0]);
-      const selected=categories.find(c=>String(c.id)===$("spCategory").value);
-      if(!selected) throw new Error("একটি সক্রিয় Category নির্বাচন করুন।");
-      const categoryFields=mapping().legacyFields(selected,categories);
+      const selected=categories.find(c=>String(c.id)===$("spCategory").value && c.is_active && c.parent_id==null);
+      if(!selected) throw new Error("একটি সক্রিয় Main Category নির্বাচন করুন।");
+      const categoryFields={category:selected.slug,subcategory:null,category_id:selected.id};
       const payload={
         name,description,...categoryFields,brand:$("spBrand").value.trim()||null,
         price,currency:"BDT",image_url:imageUrl,video_url:videoUrl,product_url:null,
