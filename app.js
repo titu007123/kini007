@@ -483,19 +483,26 @@
       // category row. Previously we only handled the conflicting-root case, which
       // still hid correctly labelled TECH/FASHION products when the stale ID did
       // not belong to the selected category.
+      // Flat Main Categories use the canonical category_id written by the
+      // migration. Do not compare their new slugs against legacy root labels
+      // (for example, "mobile-phones" versus the old "electronics" value).
+      // This prevents correctly mapped products from disappearing in the UI.
+      const isFlatMainCategory = Boolean(selectedCategory && selectedCategory.parent_id == null);
       const categoryMatch = !categoryFilterId
         ? true
-        : explicitLegacyRoot
-          ? (explicitLegacyRoot !== selectedRoot?.slug
-              ? false
-              : isAudioChild && detectedAudioType
-                ? detectedAudioType === selectedCategory.slug
-                : legacyMatch)
-          : isAudioChild
-            ? (detectedAudioType
-                ? detectedAudioType === selectedCategory.slug
-                : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch))
-            : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch);
+        : isFlatMainCategory
+          ? Boolean(categoryIdMatch)
+          : explicitLegacyRoot
+            ? (explicitLegacyRoot !== selectedRoot?.slug
+                ? false
+                : isAudioChild && detectedAudioType
+                  ? detectedAudioType === selectedCategory.slug
+                  : legacyMatch)
+            : isAudioChild
+              ? (detectedAudioType
+                  ? detectedAudioType === selectedCategory.slug
+                  : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch))
+              : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch);
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
     });
