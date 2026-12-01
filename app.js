@@ -191,7 +191,51 @@
     if (selected === "all") return true;
     if (selected === "bd") return /bangladesh|\bbd\b/i.test(String(product.region || ""));
     if (selected === "global") return /global|international/i.test(String(product.region || ""));
-    return true;
+    return false;
+  }
+
+  function legacyCategoryMatch(product, selectedId) {
+    const node = categoryById.get(String(selectedId));
+    if (!node) return false;
+    let root = node, guard = 0;
+    while (root.parent_id && guard++ < 4) {
+      const parent = categoryById.get(String(root.parent_id));
+      if (!parent) break;
+      root = parent;
+    }
+    const legacy = normalize(product.category).replace(/[^a-z0-9]+/g, "-");
+    const aliases = {
+      electronics: ["tech", "technology", "electronics", "electronic"],
+      fashion: ["fashion", "clothing"],
+      "home-living": ["home", "home-living"],
+      "beauty-personal-care": ["beauty"],
+      "health-wellness": ["health", "fitness"],
+      "sports-outdoors": ["sports", "sport", "fitness"],
+      "books-education": ["books", "book", "study", "education"],
+      "islamic-lifestyle": ["islamic"],
+      "jewelry-watches": ["jewelry", "jewellery", "diamond"],
+      gaming: ["gaming", "games"]
+    };
+    const accepted = aliases[root.slug] || [root.slug];
+    if (!accepted.includes(legacy)) return false;
+    if (String(node.id) === String(root.id)) return true;
+    const subcategory = normalize(product.subcategory).replace(/[^a-z0-9]+/g, "-");
+    if (subcategory === node.slug) return true;
+    const title = normalize(product.name);
+    const keywords = {
+      smartphones: ["phone", "mobile", "smartphone", "iphone", "galaxy", "pixel", "redmi", "oneplus", "samsung", "unihertz", "blackview"],
+      tablets: ["tablet", "ipad"],
+      laptops: ["laptop", "notebook"],
+      "headphones-earbuds": ["headphone", "headset", "earphone", "earbud"],
+      "shoes-footwear": ["shoe", "boot", "sneaker", "slipper", "sandal"],
+      "men-clothing": ["men", "mens"],
+      "women-clothing": ["women", "womens", "dress", "blouse"],
+      skincare: ["skin", "cream", "serum", "cleanser", "sunscreen"],
+      "kitchen-dining": ["kitchen", "cookware", "pan", "utensil"],
+      "gym-equipment": ["gym", "dumbbell", "weight", "fitness"]
+    };
+    const terms = keywords[node.slug] || [node.slug.replace(/-/g, " "), node.name.toLowerCase()];
+    return terms.some(term => title.includes(term));
   }
 
   // Hide only exact duplicate listings in the homepage view. This does not
@@ -263,7 +307,7 @@
       const categoryMatch = categoryFilterId
         ? (product.category_id != null
             ? descendantIds.has(String(product.category_id))
-            : categoryMatches(product, categoryById.get(categoryFilterId)?.slug || "all"))
+            : legacyCategoryMatch(product, categoryFilterId))
         : true;
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
