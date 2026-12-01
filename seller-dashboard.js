@@ -6,8 +6,26 @@
   const notice = (msg, kind = "") => { const el=$("sellerNotice"); el.textContent=msg; el.className="notice"+(kind?" "+kind:""); };
   const formMessage = (msg, ok=false) => { $("sellerFormMessage").textContent=msg; $("sellerFormMessage").style.color=ok?"#087b5e":"#b42318"; };
   const validHttpUrl = value => { try { const u=new URL(value); return ["http:","https:"].includes(u.protocol) ? u.href : ""; } catch { return ""; } };
-  let db, currentUser, sellerProfile, products=[], existingImageUrl="", existingVideoUrl="";
+  let db, currentUser, sellerProfile, products=[], categories=[], existingImageUrl="", existingVideoUrl="";
   const bucket = "seller-product-images";
+  const mapping = () => window.KINI007CatalogMapping;
+  function fillSellerCategories(selectedId=null) {
+    const select=$("spCategory");
+    select.replaceChildren(new Option("Select a category",""));
+    categories.filter(c=>c.is_active).forEach(c=>{
+      select.add(new Option(mapping().path(c,categories),String(c.id)));
+    });
+    if(selectedId!=null) select.value=String(selectedId);
+  }
+  async function loadSellerCategories() {
+    const {data,error}=await db.from("product_categories")
+      .select("id,name,slug,parent_id,sort_order,is_active")
+      .eq("is_active",true).order("sort_order",{ascending:true}).order("name",{ascending:true});
+    if(error) throw error;
+    categories=data||[];
+    if(!mapping()) throw new Error("Shared category mapping module is not loaded.");
+    fillSellerCategories();
+  }
   const videoBucket = "seller-product-videos";
 
   function escapeText(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -31,6 +49,7 @@
     $("sellerWelcome").textContent=`Welcome, ${profile.full_name || "Seller"} — ${profile.shop_name || "Your shop"}`;
     $("sellerApp").hidden=false;
     notice("আপনার Seller Dashboard প্রস্তুত। নতুন পণ্য Publish করলে সেটি সরাসরি Marketplace-এ Active হবে।","success");
+    await loadSellerCategories();
     await loadProducts();
   }
 
@@ -53,7 +72,7 @@
   async function loadProducts() {
     $("sellerProducts").innerHTML='<p class="muted">Loading your products…</p>';
     const {data,error}=await db.from("products")
-      .select("id,name,description,category,brand,price,currency,image_url,video_url,product_url,platform,region,is_active,created_at,seller_id")
+      .select("id,name,description,category,subcategory,category_id,brand,price,currency,image_url,video_url,product_url,platform,region,is_active,created_at,seller_id")
       .eq("seller_id",currentUser.id).order("created_at",{ascending:false});
     if (error) {
       $("sellerProducts").innerHTML='<p class="empty">Products could not be loaded.</p>';
@@ -74,7 +93,7 @@
       <article class="product-row">
         <img src="${escapeText(p.image_url||"")}" alt="" onerror="this.style.visibility='hidden'">
         <div><h3>${escapeText(p.name)}</h3>
-          <p>${escapeText(p.category||"Other")} · ৳${Number(p.price||0).toLocaleString("en-BD")} · ${p.is_active?"Active":"Inactive"}</p>
+          <p>${escapeText(categories.find(c=>String(c.id)===String(p.category_id)) ? mapping().path(categories.find(c=>String(c.id)===String(p.category_id)),categories) : (p.category||"Unmapped category"))} · ৳${Number(p.price||0).toLocaleString("en-BD")} · ${p.is_active?"Active":"Inactive"}</p>
           <p>${escapeText(p.description||"")}</p>
         </div>
         <div class="row-actions">
@@ -89,7 +108,8 @@
     const p=products.find(x=>String(x.id)===String(id)); if(!p)return;
     $("sellerProductId").value=p.id;
     $("spName").value=p.name||"";
-    $("spCategory").value=p.category||"other";
+    const resolvedCategory=mapping().resolve(p,categories);
+    fillSellerCategories(resolvedCategory?.id ?? null);
     $("spBrand").value=p.brand||"";
     $("spPrice").value=p.price??"";
     $("spDescription").value=p.description||"";
@@ -139,8 +159,11 @@
     try {
       const imageUrl=await uploadImage(file);
       const videoUrl=await uploadVideo($("spVideo").files[0]);
+      const selected=categories.find(c=>String(c.id)===$("spCategory").value);
+      if(!selected) throw new Error("একটি সক্রিয় Category নির্বাচন করুন।");
+      const categoryFields=mapping().legacyFields(selected,categories);
       const payload={
-        name,description,category:$("spCategory").value,brand:$("spBrand").value.trim()||null,
+        name,description,...categoryFields,brand:$("spBrand").value.trim()||null,
         price,currency:"BDT",image_url:imageUrl,video_url:videoUrl,product_url:null,
         platform:"KINI007 Seller Marketplace",region:"Bangladesh",
         is_active:true,seller_id:currentUser.id
