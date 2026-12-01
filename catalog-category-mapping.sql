@@ -61,7 +61,7 @@ create or replace function public.kini007_sync_product_category_fields()
 returns trigger
 language plpgsql
 set search_path = public
-as $
+as $$
 declare
   selected public.product_categories%rowtype;
   root_category public.product_categories%rowtype;
@@ -96,7 +96,7 @@ begin
   end;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists trg_kini007_sync_product_category_fields on public.products;
 create trigger trg_kini007_sync_product_category_fields
