@@ -36,6 +36,27 @@ create policy "Authenticated admins can view all product categories" on public.p
 create policy "Admins manage product categories" on public.product_categories for all to authenticated using(public.is_kini007_admin()) with check(public.is_kini007_admin());
 grant usage,select on all sequences in schema public to authenticated;
 
+-- Normalize legacy starter slugs from the earlier category seed without deleting rows.
+update public.product_categories old
+set slug = 'fashion', name = 'Fashion & Clothing'
+where old.slug = 'fashion-beauty'
+  and not exists (select 1 from public.product_categories current where current.slug = 'fashion');
+
+update public.product_categories old
+set slug = 'health-wellness', name = 'Health & Wellness'
+where old.slug = 'health-fitness'
+  and not exists (select 1 from public.product_categories current where current.slug = 'health-wellness');
+
+update public.product_categories old
+set slug = 'books-education', name = 'Books & Education'
+where old.slug = 'books-study'
+  and not exists (select 1 from public.product_categories current where current.slug = 'books-education');
+
+update public.product_categories old
+set slug = 'jewelry-watches', name = 'Jewelry & Watches'
+where old.slug = 'jewellery'
+  and not exists (select 1 from public.product_categories current where current.slug = 'jewelry-watches');
+
 insert into public.product_categories(name,slug,sort_order) values
 ('Electronics','electronics',10),('Fashion & Clothing','fashion',20),('Home & Living','home-living',30),
 ('Beauty & Personal Care','beauty-personal-care',40),('Health & Wellness','health-wellness',50),
@@ -49,6 +70,19 @@ insert into public.product_categories(name,slug,sort_order) values
 ('Arts & Crafts','arts-crafts',210),('Industrial & Scientific','industrial-scientific',220),
 ('Smart Home','smart-home',230),('Collectibles','collectibles',240),('Gaming','gaming',250)
 on conflict(slug) do nothing;
+
+-- Keep the older Mobile & Gadgets department as a child of Electronics.
+update public.product_categories child
+set parent_id = parent.id, sort_order = 5
+from public.product_categories parent
+where child.slug = 'mobile-gadgets'
+  and parent.slug = 'electronics'
+  and child.id <> parent.id;
+
+-- Global is a product region filter, not a merchandise department.
+update public.product_categories
+set is_active = false
+where slug = 'global-deals';
 
 insert into public.product_categories(name,slug,parent_id,sort_order)
 select v.name,v.slug,p.id,v.sort_order from (values
