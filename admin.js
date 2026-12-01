@@ -119,7 +119,14 @@ let csvValidRows = [];
     const query = ($("categorySearch")?.value || "").trim().toLowerCase();
     const counts = new Map();
     products.forEach(product => {
-      if (product.category_id != null) counts.set(String(product.category_id), (counts.get(String(product.category_id)) || 0) + 1);
+      let current = categories.find(item => String(item.id) === String(product.category_id));
+      let guard = 0;
+      while (current && guard++ < 4) {
+        counts.set(String(current.id), (counts.get(String(current.id)) || 0) + 1);
+        current = current.parent_id
+          ? categories.find(item => String(item.id) === String(current.parent_id))
+          : null;
+      }
     });
     const visible = categories.filter(item => !query ||
       [item.name, item.slug, categoryPath(item)].join(" ").toLowerCase().includes(query));
@@ -156,6 +163,11 @@ let csvValidRows = [];
     if (id && parentId === id) { showMessage("categoryMessage", "নিজেকেই Parent Category করা যাবে না।"); return; }
     const parent = parentId ? categories.find(item => String(item.id) === String(parentId)) : null;
     if (parent && categoryDepth(parent) >= 2) { showMessage("categoryMessage", "সর্বোচ্চ তিনটি স্তর অনুমোদিত।"); return; }
+    let ancestor = parent, cycleGuard = 0;
+    while (ancestor && cycleGuard++ < 4) {
+      if (id && String(ancestor.id) === String(id)) { showMessage("categoryMessage", "নিজের Descendant-কে Parent করা যাবে না।"); return; }
+      ancestor = ancestor.parent_id ? categories.find(item => String(item.id) === String(ancestor.parent_id)) : null;
+    }
     const slug = $("cSlug").value.trim().toLowerCase();
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) { showMessage("categoryMessage", "Slug ইংরেজি ছোট হাতের অক্ষর, সংখ্যা ও hyphen দিয়ে লিখুন।"); return; }
     const payload = { name: $("cName").value.trim(), slug, parent_id: parentId,
