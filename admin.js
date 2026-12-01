@@ -366,6 +366,7 @@ let csvValidRows = [];
   $('categoryForm').addEventListener('submit',saveCategory);
   $('categorySearch').addEventListener('input',renderCategories);$('newStoreBtn').addEventListener('click',()=>{$('storeForm').reset();$('sActive').checked=true;showMessage('storeMessage','',true);openModal('storeModal');});
   $('productForm').addEventListener('submit',saveProduct);$('storeForm').addEventListener('submit',saveStore);$('productSearch').addEventListener('input',renderProducts);
+  $('downloadCsvTemplateBtn').addEventListener('click',downloadCsvTemplate);
   if ($('csvFileInput')) $('csvFileInput').addEventListener('change',e=>handleCsvFile(e.target.files?.[0]));
 if ($('importCsvBtn')) $('importCsvBtn').addEventListener('click',importCsv);
 if ($('clearCsvBtn')) $('clearCsvBtn').addEventListener('click',clearCsv);
