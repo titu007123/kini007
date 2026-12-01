@@ -211,9 +211,9 @@
       toggle.setAttribute("aria-label", "Open " + root.name + " submenu");
       toggle.setAttribute("aria-haspopup", "true");
       toggle.setAttribute("aria-expanded", "false");
-      const open = () => openRootMenu(root, group, panel);
-      select.addEventListener("click", open);
-      toggle.addEventListener("click", open);
+      select.setAttribute("aria-label", "Show products in " + root.name);
+      select.addEventListener("click", () => chooseCategory(root.id, root.name));
+      toggle.addEventListener("click", () => openRootMenu(root, group, panel));
       group.append(select, toggle);
       host.appendChild(group);
     });
@@ -436,17 +436,18 @@
         ? classifyHeadphoneProduct(product, searchable)
         : null;
       const isAudioChild = audioSubcategories.includes(selectedCategory?.slug);
+      const categoryIdExists = product.category_id != null &&
+        categoryById.has(String(product.category_id));
       const categoryIdMatch = categoryFilterId && descendantIds.has(String(product.category_id));
-      const categoryMatch = categoryFilterId
-        ? (isAudioChild
-            ? (detectedAudioType
-                ? detectedAudioType === selectedCategory.slug
-                : (categoryIdMatch || legacyCategoryMatch(product, categoryFilterId)) &&
-                  legacyCategoryMatch(product, categoryFilterId))
-            : categoryIdMatch
-              ? legacyCategoryMatch(product, categoryFilterId)
-              : legacyCategoryMatch(product, categoryFilterId))
-        : true;
+      // For normal categories, an explicit category_id assignment is authoritative.
+      // Legacy text matching is only a fallback for older rows without a valid assignment.
+      const categoryMatch = !categoryFilterId
+        ? true
+        : isAudioChild
+          ? (detectedAudioType
+              ? detectedAudioType === selectedCategory.slug
+              : (categoryIdMatch || !categoryIdExists) && legacyCategoryMatch(product, categoryFilterId))
+          : Boolean(categoryIdMatch) || (!categoryIdExists && legacyCategoryMatch(product, categoryFilterId));
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
     });
