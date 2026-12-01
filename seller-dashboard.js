@@ -93,7 +93,7 @@
       <article class="product-row">
         <img src="${escapeText(p.image_url||"")}" alt="" onerror="this.style.visibility='hidden'">
         <div><h3>${escapeText(p.name)}</h3>
-          <p>${escapeText(p.category||"Other")} · ৳${Number(p.price||0).toLocaleString("en-BD")} · ${p.is_active?"Active":"Inactive"}</p>
+          <p>${escapeText(categories.find(c=>String(c.id)===String(p.category_id)) ? mapping().path(categories.find(c=>String(c.id)===String(p.category_id)),categories) : (p.category||"Unmapped category"))} · ৳${Number(p.price||0).toLocaleString("en-BD")} · ${p.is_active?"Active":"Inactive"}</p>
           <p>${escapeText(p.description||"")}</p>
         </div>
         <div class="row-actions">
@@ -108,7 +108,8 @@
     const p=products.find(x=>String(x.id)===String(id)); if(!p)return;
     $("sellerProductId").value=p.id;
     $("spName").value=p.name||"";
-    fillSellerCategories(p.category_id);
+    const resolvedCategory=mapping().resolve(p,categories);
+    fillSellerCategories(resolvedCategory?.id ?? null);
     $("spBrand").value=p.brand||"";
     $("spPrice").value=p.price??"";
     $("spDescription").value=p.description||"";
