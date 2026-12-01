@@ -24,6 +24,7 @@
     <div class="side-label">WORKSPACE</div>
     <button class="nav-item active" data-view="overview">▦ <span>Overview</span></button>
     <button class="nav-item" data-view="products">▣ <span>Products</span></button>
+    <button class="nav-item" data-view="import">⇧ <span>CSV Import</span></button>
     <button class="nav-item" data-view="categories">▤ <span>Categories</span></button>
     <button class="nav-item" data-view="stores">◈ <span>Store integrations</span></button>
     <div class="side-bottom"><a href="membership-admin.html">Membership payments</a><a href="index.html">↗ Live website</a><button id="logoutBtn" class="logout">↪ Logout</button></div>
@@ -40,6 +41,22 @@
     <section class="view" id="view-products" hidden>
       <div class="section-toolbar"><div><h2>পণ্য পরিচালনা</h2><p>পণ্য যোগ, পরিবর্তন, সক্রিয় বা মুছে ফেলুন।</p></div><button class="primary" id="newProductBtn">＋ নতুন পণ্য</button></div>
       <div class="panel"><div class="table-tools"><input id="productSearch" type="search" placeholder="নাম, ব্র্যান্ড বা স্টোর দিয়ে খুঁজুন"><span id="productTotal" class="muted"></span></div><div class="table-wrap"><table><thead><tr><th>পণ্য</th><th>ক্যাটাগরি</th><th>দাম</th><th>স্টোর</th><th>অবস্থা</th><th>কাজ</th></tr></thead><tbody id="productRows"><tr><td colspan="6">লোড হচ্ছে…</td></tr></tbody></table></div></div>
+    </section>
+    <section class="view" id="view-import" hidden>
+      <div class="section-toolbar"><div><h2>CSV Product Import</h2><p>CSV ফাইল থেকে একসঙ্গে একাধিক Product যোগ করুন। Import-এর আগে Category ও Product data যাচাই হবে।</p></div><button class="secondary" type="button" id="downloadCsvTemplateBtn">↓ Download CSV Template</button></div>
+      <div class="notice-box"><strong>গুরুত্বপূর্ণ:</strong> এই Import শুধুমাত্র সক্রিয় Main Category slug গ্রহণ করে। উদাহরণ: <code>mobile-phones</code>, <code>fashion-clothing</code>। Subcategory কলাম ঐচ্ছিক; থাকলে Product-কে তার Main Category-তে Map করা হবে। Import করলে Database-এ নতুন Product যোগ হবে; একই Product থাকলেও duplicate হতে পারে।</div>
+      <div class="panel" style="padding:20px;margin-top:16px">
+        <div class="form-grid">
+          <label class="wide">CSV File নির্বাচন করুন *<input id="csvFileInput" type="file" accept=".csv,text/csv" required><small>UTF-8 CSV ফাইল ব্যবহার করুন। প্রথম Row-তে column header থাকতে হবে।</small></label>
+        </div>
+        <p id="csvSummary" class="muted" aria-live="polite">এখনো কোনো CSV ফাইল নির্বাচন করা হয়নি।</p>
+        <div class="table-wrap"><table><thead id="csvPreviewHead"><tr><th>Preview</th></tr></thead><tbody id="csvPreviewRows"><tr><td>CSV ফাইল নির্বাচন করলে এখানে preview দেখা যাবে।</td></tr></tbody></table></div>
+        <div class="modal-actions" style="margin-top:16px;justify-content:flex-start">
+          <button class="primary" type="button" id="importCsvBtn" disabled>Import Valid Products</button>
+          <button class="secondary" type="button" id="clearCsvBtn" disabled>Clear</button>
+        </div>
+        <p class="message" id="csvMessage" role="status" aria-live="polite"></p>
+      </div>
     </section>
     <section class="view" id="view-categories" hidden>
       <div class="section-toolbar"><div><h2>Category Management</h2><p>Manage the enterprise category tree, parent departments and subcategories.</p></div><button class="primary" id="newCategoryBtn">＋ নতুন Category</button></div>
