@@ -54,5 +54,54 @@ where p.category_id is null
 
 create index if not exists products_category_id_active_idx
   on public.products(category_id,is_active);
+
+-- Database-level consistency: whenever category_id is supplied, derive the
+-- legacy root/subcategory slugs from the canonical category row.
+create or replace function public.kini007_sync_product_category_fields()
+returns trigger
+language plpgsql
+set search_path = public
+as $
+declare
+  selected public.product_categories%rowtype;
+  root_category public.product_categories%rowtype;
+begin
+  if new.category_id is null then
+    return new;
+  end if;
+
+  select * into selected
+  from public.product_categories
+  where id = new.category_id;
+
+  if not found then
+    raise exception 'Invalid KINI007 category_id: %', new.category_id
+      using errcode = '23503';
+  end if;
+
+  root_category := selected;
+  while root_category.parent_id is not null loop
+    select * into root_category
+    from public.product_categories
+    where id = root_category.parent_id;
+    if not found then
+      raise exception 'Broken KINI007 category hierarchy for category_id %', new.category_id;
+    end if;
+  end loop;
+
+  new.category := root_category.slug;
+  new.subcategory := case
+    when selected.id = root_category.id then null
+    else selected.slug
+  end;
+  return new;
+end;
+$;
+
+drop trigger if exists trg_kini007_sync_product_category_fields on public.products;
+create trigger trg_kini007_sync_product_category_fields
+before insert or update of category_id on public.products
+for each row execute function public.kini007_sync_product_category_fields();
+
 commit;
 notify pgrst,'reload schema';
