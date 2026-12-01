@@ -6,6 +6,8 @@
   const $ = (id) => document.getElementById(id);
   let analyticsClient = null;
   let activeRows = [];
+  let commissionRows = [];
+  let commissionPreview = [];
 
   function addStyles() {
     if ($("affiliateAnalyticsStyles")) return;
@@ -78,6 +80,23 @@
       <div class="affiliate-panel"><h3>Platform অনুযায়ী ক্লিক</h3><div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Platform</th><th>Clicks</th></tr></thead><tbody id="affiliatePlatformRows"><tr><td colspan="2">লোড হচ্ছে…</td></tr></tbody></table></div></div>
       <div class="affiliate-panel"><h3>সবচেয়ে বেশি ক্লিক পাওয়া পণ্য</h3><div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Product</th><th>Platform</th><th>Clicks</th></tr></thead><tbody id="affiliateTopRows"><tr><td colspan="3">লোড হচ্ছে…</td></tr></tbody></table></div></div>
       <div class="affiliate-panel"><h3>সাম্প্রতিক Affiliate Clicks</h3><p class="affiliate-muted" id="affiliateRecentCaption">রেকর্ড লোড হচ্ছে…</p><div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>সময়</th><th>Product</th><th>Platform</th><th>Destination</th></tr></thead><tbody id="affiliateRecentRows"><tr><td colspan="4">লোড হচ্ছে…</td></tr></tbody></table></div></div>
+      <div class="affiliate-panel">
+        <div class="affiliate-toolbar"><div><h3>Affiliate Commission Tracking</h3><p class="affiliate-muted">Affiliate Network-এর commission statement CSV Import করে Order ও payout status ট্র্যাক করুন।</p></div><button type="button" id="commissionTemplate">Download Commission CSV Template</button></div>
+        <div class="affiliate-grid">
+          <article class="affiliate-card"><span>মোট Commission</span><strong id="commissionTotal">—</strong></article>
+          <article class="affiliate-card"><span>Pending</span><strong id="commissionPending">—</strong></article>
+          <article class="affiliate-card"><span>Approved</span><strong id="commissionApproved">—</strong></article>
+          <article class="affiliate-card"><span>Paid</span><strong id="commissionPaid">—</strong></article>
+        </div>
+        <label style="display:block;margin:12px 0">Affiliate Commission CSV File <input id="commissionCsvFile" type="file" accept=".csv,text/csv"></label>
+        <p class="affiliate-muted">প্রয়োজনীয় কলাম: platform, order_id, commission_amount। ঐচ্ছিক: order_date, product_name, product_id, sale_amount, currency, status, click_ref।</p>
+        <p class="affiliate-muted" id="commissionCsvSummary">এখনো কোনো Commission CSV নির্বাচন করা হয়নি।</p>
+        <div class="affiliate-table-wrap"><table class="affiliate-table"><thead id="commissionPreviewHead"><tr><th>Preview</th></tr></thead><tbody id="commissionPreviewRows"><tr><td>CSV নির্বাচন করলে preview দেখা যাবে।</td></tr></tbody></table></div>
+        <div class="affiliate-toolbar" style="justify-content:flex-start;margin-top:12px"><button type="button" id="commissionImport" disabled>Import Commissions</button><button type="button" id="commissionClear" disabled>Clear</button><button type="button" id="commissionExport">Export Commission CSV</button></div>
+        <p class="affiliate-muted" id="commissionMessage" role="status"></p>
+        <h3 style="margin-top:22px">Commission Records</h3>
+        <div class="affiliate-table-wrap"><table class="affiliate-table"><thead><tr><th>Order Date</th><th>Order ID</th><th>Product</th><th>Platform</th><th>Sale</th><th>Commission</th><th>Status</th></tr></thead><tbody id="commissionRows"><tr><td colspan="7">লোড হচ্ছে…</td></tr></tbody></table></div>
+      </div>
       <p class="affiliate-muted" id="affiliateMessage" role="status"></p>
     `;
     storeView.insertAdjacentElement("afterend", view);
@@ -86,6 +105,11 @@
     $("affiliateRefresh").addEventListener("click", loadAnalytics);
     $("affiliateDateRange").addEventListener("change", loadAnalytics);
     $("affiliateExport").addEventListener("click", exportCsv);
+    $("commissionTemplate").addEventListener("click", downloadCommissionTemplate);
+    $("commissionCsvFile").addEventListener("change", e => handleCommissionCsv(e.target.files?.[0]));
+    $("commissionImport").addEventListener("click", importCommissions);
+    $("commissionClear").addEventListener("click", clearCommissionCsv);
+    $("commissionExport").addEventListener("click", exportCommissions);
   }
 
   function showAffiliateView() {
@@ -316,6 +340,114 @@
     $("affiliateMessage").textContent = `${activeRows.length.toLocaleString()}টি রেকর্ড CSV ফাইলে Export হয়েছে।`;
   }
 
+  function parseCommissionCsv(text) {
+    const rows=[]; let row=[], cell="", quoted=false;
+    for(let i=0;i<text.length;i++){
+      const ch=text[i], next=text[i+1];
+      if(ch==='"' && quoted && next==='"'){cell+='"';i++;}
+      else if(ch==='"'){quoted=!quoted;}
+      else if(ch===',' && !quoted){row.push(cell.trim());cell="";}
+      else if((ch==="\n" || ch==="\r") && !quoted){if(ch==="\r"&&next==="\n")i++;row.push(cell.trim());if(row.some(v=>v!==""))rows.push(row);row=[];cell="";}
+      else cell+=ch;
+    }
+    row.push(cell.trim());if(row.some(v=>v!==""))rows.push(row);
+    if(quoted) throw new Error("CSV-তে quotation mark অসম্পূর্ণ।");
+    if(rows.length<2) throw new Error("কমপক্ষে একটি data row-সহ CSV দিন।");
+    const headers=rows[0].map(v=>v.toLowerCase().replace(/[\s-]+/g,"_"));
+    return rows.slice(1).map((values,index)=>{
+      const obj={};headers.forEach((h,i)=>obj[h]=values[i]??"");obj.__line=index+2;return obj;
+    });
+  }
+  function commissionValue(row, aliases) {
+    for(const key of aliases){const v=row[key];if(v!==undefined&&String(v).trim()!=="")return String(v).trim();}
+    return "";
+  }
+  function normalizeCommissionRows(rows) {
+    const valid=[],invalid=[],seen=new Set();
+    rows.forEach(r=>{
+      const platform=commissionValue(r,["platform","network","affiliate_network","source"]).trim();
+      const orderId=commissionValue(r,["order_id","orderid","transaction_id","transactionid","sale_id","conversion_id"]);
+      const commissionRaw=commissionValue(r,["commission_amount","commission","earnings","publisher_commission","commission_value"]);
+      const commission=Number(commissionRaw.replace(/[,৳$£€]/g,""));
+      const saleRaw=commissionValue(r,["sale_amount","order_amount","revenue","sales","subtotal"]);
+      const sale=saleRaw?Number(saleRaw.replace(/[,৳$£€]/g,"")):null;
+      const statusRaw=(commissionValue(r,["status","commission_status","payout_status"])||"pending").toLowerCase();
+      const statusMap={pending:"pending",approved:"approved",confirmed:"approved",locked:"approved",paid:"paid",reversed:"reversed",rejected:"reversed",declined:"reversed",cancelled:"reversed",canceled:"reversed"};
+      const status=statusMap[statusRaw];
+      const line=r.__line||"?";
+      if(!platform||!orderId||!commissionRaw||!Number.isFinite(commission)||commission<0){invalid.push(`লাইন ${line}: platform, order_id এবং বৈধ commission_amount আবশ্যক।`);return;}
+      if(saleRaw&&(!Number.isFinite(sale)||sale<0)){invalid.push(`লাইন ${line}: sale_amount বৈধ নয়।`);return;}
+      if(!status){invalid.push(`লাইন ${line}: status pending/approved/paid/reversed হতে হবে।`);return;}
+      const key=platform.toLowerCase()+"::"+orderId.toLowerCase();
+      if(seen.has(key)){invalid.push(`লাইন ${line}: একই CSV-তে duplicate order_id।`);return;}seen.add(key);
+      const productId=commissionValue(r,["product_id"]);
+      valid.push({platform,network_order_id:orderId,order_date:commissionValue(r,["order_date","date","transaction_date","sale_date"])||null,product_id:/^\d+$/.test(productId)?Number(productId):null,product_name:commissionValue(r,["product_name","item_name","product","item"])||null,sale_amount:sale,commission_amount:commission,currency:(commissionValue(r,["currency","currency_code"])||"USD").toUpperCase(),status,click_ref:commissionValue(r,["click_ref","sub_id","tracking_id","click_id"])||null,source_file:$("commissionCsvFile").files?.[0]?.name||null});
+    });
+    return {valid,invalid};
+  }
+  function renderCommissionPreview(rows) {
+    const head=$("commissionPreviewHead"),body=$("commissionPreviewRows");head.replaceChildren();body.replaceChildren();
+    const cols=["platform","network_order_id","product_name","sale_amount","commission_amount","currency","status"];
+    const tr=document.createElement("tr");cols.forEach(c=>{const th=document.createElement("th");th.textContent=c;tr.append(th);});head.append(tr);
+    rows.slice(0,8).forEach(r=>{const tr=document.createElement("tr");cols.forEach(c=>{const td=document.createElement("td");td.textContent=r[c]??"—";tr.append(td);});body.append(tr);});
+    if(!rows.length)body.innerHTML='<tr><td colspan="7">কোনো বৈধ row নেই।</td></tr>';
+  }
+  async function handleCommissionCsv(file) {
+    commissionPreview=[];$("commissionImport").disabled=true;$("commissionClear").disabled=!file;
+    if(!file){$("commissionCsvSummary").textContent="এখনো কোনো Commission CSV নির্বাচন করা হয়নি।";return;}
+    try{
+      const raw=(await file.text()).replace(/^\uFEFF/,"");
+      const parsed=parseCommissionCsv(raw),result=normalizeCommissionRows(parsed);
+      commissionPreview=result.valid;renderCommissionPreview(result.valid);
+      $("commissionCsvSummary").textContent=`মোট row: ${parsed.length} | Import করা যাবে: ${result.valid.length} | বাদ যাবে: ${result.invalid.length}${result.invalid.length?" | "+result.invalid.slice(0,3).join(" ; "):""}`;
+      $("commissionImport").disabled=!result.valid.length;
+      $("commissionMessage").textContent=result.valid.length?"Preview যাচাই করুন; Import এখনো করা হয়নি।":"কোনো বৈধ Commission row পাওয়া যায়নি।";
+    }catch(err){$("commissionCsvSummary").textContent="CSV পড়া যায়নি।";$("commissionMessage").textContent=err.message;renderCommissionPreview([]);}
+  }
+  function clearCommissionCsv(){commissionPreview=[];$("commissionCsvFile").value="";$("commissionCsvSummary").textContent="এখনো কোনো Commission CSV নির্বাচন করা হয়নি।";$("commissionMessage").textContent="";$("commissionImport").disabled=true;$("commissionClear").disabled=true;renderCommissionPreview([]);}
+  function downloadCommissionTemplate(){
+    const content="platform,order_id,order_date,product_id,product_name,sale_amount,commission_amount,currency,status,click_ref\nAmazon,TEST-ORDER-001,2026-12-01,,Sample Product,100.00,5.00,USD,pending,subid-001\n";
+    const blob=new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8;"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="kini007-affiliate-commission-template.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }
+  async function importCommissions(){
+    if(!commissionPreview.length)return;
+    if(!confirm(`${commissionPreview.length}টি Commission Record Import করবেন? একই Platform + Order ID আগে থাকলে Duplicate হিসেবে বাদ যাবে।`))return;
+    $("commissionImport").disabled=true;$("commissionClear").disabled=true;$("commissionMessage").textContent="Import হচ্ছে…";
+    try{
+      const {data,error}=await analyticsClient.from("affiliate_commissions").upsert(commissionPreview,{onConflict:"platform,network_order_id",ignoreDuplicates:true}).select("id");
+      if(error)throw error;
+      $("commissionMessage").textContent=`${data?.length??0}টি নতুন Commission Record যোগ হয়েছে। Duplicate Order ID থাকলে সেগুলো বাদ গেছে।`;
+      clearCommissionCsv();await loadCommissions();
+    }catch(err){$("commissionMessage").textContent="Import ব্যর্থ: "+(err.message||err);$("commissionImport").disabled=false;}
+  }
+  function formatMoney(value,currency){const n=Number(value||0);try{return new Intl.NumberFormat(undefined,{style:"currency",currency:currency||"USD"}).format(n);}catch{return n.toFixed(2)+" "+(currency||"USD");}}
+  async function loadCommissions(){
+    const body=$("commissionRows");body.innerHTML='<tr><td colspan="7">লোড হচ্ছে…</td></tr>';
+    try{
+      const {data,error}=await analyticsClient.from("affiliate_commissions").select("*").order("order_date",{ascending:false,nullsFirst:false}).limit(1000);
+      if(error)throw error;commissionRows=data||[];
+      const totals={pending:0,approved:0,paid:0,reversed:0};
+      commissionRows.forEach(r=>{if(totals[r.status]!==undefined)totals[r.status]+=Number(r.commission_amount||0);});
+      const currencies=[...new Set(commissionRows.map(r=>r.currency||"USD"))];
+      $("commissionTotal").textContent=currencies.length===1?formatMoney(commissionRows.reduce((a,r)=>a+Number(r.commission_amount||0),0),currencies[0]):commissionRows.length+" records";
+      $("commissionPending").textContent=currencies.length===1?formatMoney(totals.pending,currencies[0]):String(totals.pending);
+      $("commissionApproved").textContent=currencies.length===1?formatMoney(totals.approved,currencies[0]):String(totals.approved);
+      $("commissionPaid").textContent=currencies.length===1?formatMoney(totals.paid,currencies[0]):String(totals.paid);
+      body.replaceChildren();
+      commissionRows.forEach(r=>{const tr=document.createElement("tr");[r.order_date||"—",r.network_order_id,r.product_name||"—",r.platform, r.sale_amount==null?"—":formatMoney(r.sale_amount,r.currency),formatMoney(r.commission_amount,r.currency),r.status].forEach(v=>{const td=document.createElement("td");td.textContent=v??"—";tr.append(td);});body.append(tr);});
+      if(!commissionRows.length)body.innerHTML='<tr><td colspan="7">এখনো কোনো Commission Record নেই।</td></tr>';
+    }catch(err){body.innerHTML='<tr><td colspan="7">Commission table লোড হয়নি। Supabase SQL migration চালানো হয়েছে কি না দেখুন।</td></tr>';$("commissionMessage").textContent="Commission data load error: "+(err.message||err);}
+  }
+  function exportCommissions(){
+    if(!commissionRows.length){$("commissionMessage").textContent="Export করার মতো Commission Record নেই।";return;}
+    const cols=["platform","network_order_id","order_date","product_id","product_name","sale_amount","commission_amount","currency","status","click_ref"];
+    const cell=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+    const lines=[cols.map(cell).join(",")];commissionRows.forEach(r=>lines.push(cols.map(c=>cell(r[c])).join(",")));
+    const blob=new Blob(["\uFEFF"+lines.join("\r\n")],{type:"text/csv;charset=utf-8;"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="kini007-affiliate-commissions.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }
+
   function init() {
     if (!cfg.url || !cfg.publishableKey || !supabaseLib?.createClient) return;
     analyticsClient = supabaseLib.createClient(cfg.url, cfg.publishableKey, {
@@ -323,6 +455,7 @@
     });
     addStyles();
     buildView();
+    loadCommissions();
   }
 
   let attempts = 0;
