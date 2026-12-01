@@ -267,6 +267,31 @@
     return classifyHeadphoneProduct(product, searchable) === "wireless-earbuds";
   }
 
+  function legacyRootSlug(product) {
+    const slugify = value => normalize(value).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const aliases = {
+      electronics: ["electronics", "electronic", "tech", "technology", "mobile", "mobiles", "smartphones", "smartphone"],
+      fashion: ["fashion", "clothing", "apparel"],
+      "home-living": ["home", "home-living"],
+      "beauty-personal-care": ["beauty", "personal-care"],
+      "health-wellness": ["health", "fitness", "wellness"],
+      "sports-outdoors": ["sports", "sport", "outdoors"],
+      "books-education": ["books", "book", "study", "education"],
+      automotive: ["automotive", "automobile", "car", "cars", "motorcycle"],
+      "jewelry-watches": ["jewelry", "jewellery", "diamond", "watches", "watch"],
+      gaming: ["gaming", "games"]
+    };
+    for (const value of [product.category, product.subcategory]) {
+      const slug = slugify(value);
+      if (!slug) continue;
+      const match = Object.entries(aliases).find(([, values]) =>
+        values.some(alias => slug === slugify(alias) || slug.split("-").includes(alias))
+      );
+      if (match) return match[0];
+    }
+    return null;
+  }
+
   function legacyCategoryMatch(product, selectedId) {
     const node = categoryById.get(String(selectedId));
     if (!node) return false;
@@ -439,15 +464,28 @@
       const categoryIdExists = product.category_id != null &&
         categoryById.has(String(product.category_id));
       const categoryIdMatch = categoryFilterId && descendantIds.has(String(product.category_id));
-      // For normal categories, an explicit category_id assignment is authoritative.
-      // Legacy text matching is only a fallback for older rows without a valid assignment.
+      const legacyMatch = categoryFilterId ? legacyCategoryMatch(product, categoryFilterId) : false;
+      let selectedRoot = selectedCategory;
+      let rootGuard = 0;
+      while (selectedRoot?.parent_id != null && rootGuard++ < 8) {
+        const parent = categoryById.get(String(selectedRoot.parent_id));
+        if (!parent) break;
+        selectedRoot = parent;
+      }
+      const explicitLegacyRoot = legacyRootSlug(product);
+      const legacyRootConflict = Boolean(explicitLegacyRoot && selectedRoot && explicitLegacyRoot !== selectedRoot.slug);
+      // Imported legacy products can have a stale but valid category_id. If their
+      // explicit category text says TECH/FASHION/HOME, do not let that stale ID
+      // leak the product into a different main category.
       const categoryMatch = !categoryFilterId
         ? true
         : isAudioChild
           ? (detectedAudioType
               ? detectedAudioType === selectedCategory.slug
-              : (categoryIdMatch || !categoryIdExists) && legacyCategoryMatch(product, categoryFilterId))
-          : Boolean(categoryIdMatch) || (!categoryIdExists && legacyCategoryMatch(product, categoryFilterId));
+              : legacyRootConflict ? legacyMatch : (Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch)))
+          : legacyRootConflict
+            ? legacyMatch
+            : Boolean(categoryIdMatch) || (!categoryIdExists && legacyMatch);
       const regionMatch = regionFilter === "all" || normalize(product.region).includes(normalize(regionFilter));
       return categoryMatch && regionMatch && (!query || searchable.includes(query));
     });
