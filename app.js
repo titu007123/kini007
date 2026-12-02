@@ -61,15 +61,37 @@
     } catch (_) { return ""; }
   }
 
+  // Generate a per-click reference shared with Involve Asia via aff_sub.
+  function createAffiliateClickRef() {
+    const token = window.crypto?.randomUUID
+      ? window.crypto.randomUUID()
+      : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+    return "K7-" + token;
+  }
+
+  function withInvolveAsiaSubId(destinationUrl, clickRef) {
+    try {
+      const url = new URL(destinationUrl);
+      if (!/(^|\\.)invl\\.me$/i.test(url.hostname) && !/(^|\\.)involve\\.asia$/i.test(url.hostname)) {
+        return destinationUrl;
+      }
+      url.searchParams.set("aff_sub", clickRef);
+      return url.toString();
+    } catch (_) {
+      return destinationUrl;
+    }
+  }
+
   // Record affiliate clicks without delaying or blocking the destination link.
-  function trackAffiliateClick({ productId = null, productName = "", platform = "", destinationUrl = "" }) {
+  function trackAffiliateClick({ productId = null, productName = "", platform = "", destinationUrl = "", clickRef = null }) {
     if (!SUPABASE_URL || !SUPABASE_KEY || !destinationUrl) return;
 
     const payload = {
       product_id: productId == null ? null : String(productId),
       product_name: String(productName || "").slice(0, 500),
       platform: String(platform || "").slice(0, 100),
-      destination_url: String(destinationUrl).slice(0, 2000)
+      destination_url: String(destinationUrl).slice(0, 2000),
+      click_ref: clickRef ? String(clickRef).slice(0, 120) : null
     };
 
     fetch(`${SUPABASE_URL}/rest/v1/affiliate_clicks`, {
@@ -591,13 +613,22 @@
         action.href = link;
         action.target = "_blank";
         action.rel = "noopener noreferrer sponsored";
-        action.addEventListener("click", () => {
+        action.addEventListener("click", event => {
+          const clickRef = createAffiliateClickRef();
+          const trackedLink = withInvolveAsiaSubId(link, clickRef);
           trackAffiliateClick({
             productId: product.id,
             productName: product.name,
             platform: product.platform,
-            destinationUrl: link
+            destinationUrl: trackedLink,
+            clickRef
           });
+
+          // For Involve Asia short links, navigate to the per-click URL carrying aff_sub.
+          if (trackedLink !== link) {
+            event.preventDefault();
+            window.open(trackedLink, "_blank", "noopener,noreferrer");
+          }
         });
       }
       body.appendChild(action);
