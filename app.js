@@ -72,7 +72,7 @@
   function withInvolveAsiaSubId(destinationUrl, clickRef) {
     try {
       const url = new URL(destinationUrl);
-      if (!/(^|\\.)invl\\.me$/i.test(url.hostname) && !/(^|\\.)involve\\.asia$/i.test(url.hostname)) {
+      if (!/(^|\.)invl\.me$/i.test(url.hostname) && !/(^|\.)involve\.asia$/i.test(url.hostname)) {
         return destinationUrl;
       }
       url.searchParams.set("aff_sub", clickRef);
