@@ -418,7 +418,17 @@ revoke all on all tables in schema finance from public, anon, authenticated;
 revoke all on all sequences in schema finance from public, anon, authenticated;
 revoke all on all functions in schema finance from public, anon, authenticated;
 
-grant select, insert, update, delete on all tables in schema finance to service_role;
+-- No direct UPDATE privilege on journals or journal_lines:
+-- journal posting must pass through the validated SECURITY DEFINER posting function.
+grant select, insert, delete on finance.journals to service_role;
+grant select, insert, delete on finance.journal_lines to service_role;
+grant select, insert, update, delete on finance.currencies to service_role;
+grant select, insert, update, delete on finance.legal_entities to service_role;
+grant select, insert, update, delete on finance.chart_accounts to service_role;
+grant select, insert, update, delete on finance.accounting_periods to service_role;
+grant select, insert, update, delete on finance.source_events to service_role;
+grant select, insert on finance.audit_log to service_role;
+grant select, insert, update, delete on finance.user_roles to service_role;
 grant usage, select on all sequences in schema finance to service_role;
 grant execute on function finance.post_journal(uuid, uuid) to service_role;
 
