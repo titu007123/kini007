@@ -247,6 +247,15 @@ declare
   v_journal_id uuid;
   v_status text;
 begin
+  if tg_op = 'UPDATE' then
+    perform 1 from finance.journals j
+    where j.id = old.journal_id and j.status = 'draft'
+    for update;
+    if not found then
+      raise exception 'Original journal lines can only be changed while the journal is draft';
+    end if;
+  end if;
+
   v_journal_id := case when tg_op = 'DELETE' then old.journal_id else new.journal_id end;
   select j.status into v_status
   from finance.journals j
@@ -300,6 +309,7 @@ declare
   v_debit numeric(30,8);
   v_credit numeric(30,8);
   v_period_status text;
+  v_entity_currency char(3);
 begin
   select * into v_journal
   from finance.journals
@@ -309,6 +319,18 @@ begin
   if not found then raise exception 'Journal not found'; end if;
   if v_journal.status <> 'draft' then raise exception 'Only draft journals can be posted'; end if;
   if p_posted_by is null then raise exception 'A verified posting actor is required'; end if;
+
+  select e.functional_currency into v_entity_currency
+  from finance.legal_entities e
+  where e.id = v_journal.entity_id
+    and e.is_active = true;
+
+  if v_entity_currency is null then
+    raise exception 'Active legal entity not found';
+  end if;
+  if v_journal.functional_currency <> v_entity_currency then
+    raise exception 'Journal functional currency must match the legal entity functional currency';
+  end if;
 
   select p.status into v_period_status
   from finance.accounting_periods p
@@ -337,11 +359,19 @@ begin
   end if;
 
   if exists (
-    select 1 from finance.journal_lines l
+    select 1
+    from finance.journal_lines l
+    join finance.chart_accounts a
+      on a.id = l.account_id and a.entity_id = l.entity_id
     where l.journal_id = p_journal_id
-      and l.functional_currency <> v_journal.functional_currency
+      and (
+        l.functional_currency <> v_journal.functional_currency
+        or a.is_active is not true
+        or v_journal.posting_date < a.effective_from
+        or (a.effective_to is not null and v_journal.posting_date > a.effective_to)
+      )
   ) then
-    raise exception 'Journal line functional currency does not match journal header';
+    raise exception 'Journal line has an inactive, out-of-date, or currency-inconsistent account';
   end if;
 
   if v_journal.reversal_of_journal_id is not null then
@@ -390,6 +420,27 @@ begin
       posted_at = now(),
       posted_by = p_posted_by
   where id = p_journal_id;
+
+  if v_journal.source_event_id is not null then
+    update finance.source_events
+    set status = 'posted',
+        processed_at = now(),
+        error_code = null
+    where id = v_journal.source_event_id;
+  end if;
+
+  insert into finance.audit_log (
+    entity_id, actor_user_id, actor_role, action,
+    object_type, object_id, reason, metadata
+  ) values (
+    v_journal.entity_id, p_posted_by, 'finance_poster', 'journal.posted',
+    'journal', p_journal_id::text, 'Validated journal posting',
+    jsonb_build_object(
+      'journal_number', v_journal.journal_number,
+      'posting_date', v_journal.posting_date,
+      'source_event_id', v_journal.source_event_id
+    )
+  );
 end;
 $$;
 
