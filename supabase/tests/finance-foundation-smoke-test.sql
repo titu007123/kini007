@@ -1,0 +1,156 @@
+-- KINI007 Finance Foundation — Phase 1 staging smoke tests
+-- Run ONLY after the draft migration has been reviewed and applied to a disposable
+-- restored staging project. This script wraps all test data in a transaction and
+-- rolls it back. Do not run against production.
+--
+-- The migration's finance.post_journal(uuid, uuid) function must be available.
+
+begin;
+
+do $$
+declare
+  v_entity uuid;
+  v_period uuid;
+  v_cash uuid;
+  v_income uuid;
+  v_source uuid;
+  v_journal uuid;
+  v_reversal uuid;
+  v_actor uuid := gen_random_uuid();
+  v_count integer;
+begin
+  insert into finance.legal_entities (
+    entity_code, legal_name, country_code, timezone, functional_currency
+  ) values (
+    'TEST-' || substr(gen_random_uuid()::text,1,8),
+    'KINI007 Finance Staging Test Entity',
+    'BD',
+    'Asia/Dhaka',
+    'BDT'
+  ) returning id into v_entity;
+
+  insert into finance.accounting_periods (
+    entity_id, period_code, starts_on, ends_on
+  ) values (
+    v_entity,
+    'TEST-' || to_char(current_date,'YYYYMMDD'),
+    current_date,
+    current_date + 7
+  ) returning id into v_period;
+
+  insert into finance.chart_accounts (
+    entity_id, account_code, account_name, account_type, normal_balance
+  ) values (
+    v_entity, '1000', 'Test Cash', 'asset', 'debit'
+  ) returning id into v_cash;
+
+  insert into finance.chart_accounts (
+    entity_id, account_code, account_name, account_type, normal_balance
+  ) values (
+    v_entity, '4000', 'Test Income', 'income', 'credit'
+  ) returning id into v_income;
+
+  insert into finance.source_events (
+    entity_id, source_module, source_record_type, source_record_id,
+    event_type, idempotency_key, status
+  ) values (
+    v_entity, 'test', 'smoke_test', gen_random_uuid()::text,
+    'test.post', 'test:' || gen_random_uuid()::text, 'validated'
+  ) returning id into v_source;
+
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, source_event_id, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-JRN-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', v_source,
+    'Phase 1 smoke test journal', v_actor
+  ) returning id into v_journal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate
+  ) values
+    (v_entity, v_journal, 1, v_cash, 'BDT', 'BDT', 100, 0, 100, 0, 1),
+    (v_entity, v_journal, 2, v_income, 'BDT', 'BDT', 0, 100, 0, 100, 1);
+
+  perform finance.post_journal(v_journal, v_actor);
+
+  select count(*) into v_count
+  from finance.journals
+  where id = v_journal and status = 'posted' and posted_by = v_actor;
+  if v_count <> 1 then
+    raise exception 'FAIL: balanced journal did not post';
+  end if;
+
+  select count(*) into v_count
+  from finance.source_events
+  where id = v_source and status = 'posted';
+  if v_count <> 1 then
+    raise exception 'FAIL: source event was not marked posted';
+  end if;
+
+  -- Posted journal update must fail.
+  begin
+    update finance.journals set description = 'tampered'
+    where id = v_journal;
+    raise exception 'FAIL: posted journal update was unexpectedly allowed';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: posted journal update was unexpectedly allowed' then
+      raise;
+    end if;
+    if sqlerrm not like 'Posted finance journals are immutable%' then
+      raise;
+    end if;
+  end;
+
+  -- Create an exact reversal and verify it posts.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, reversal_of_journal_id, created_by
+  ) values (
+    v_entity, v_period, 'TEST-REV-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Phase 1 smoke test reversal',
+    v_journal, v_actor
+  ) returning id into v_reversal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate
+  ) values
+    (v_entity, v_reversal, 1, v_cash, 'BDT', 'BDT', 0, 100, 0, 100, 1),
+    (v_entity, v_reversal, 2, v_income, 'BDT', 'BDT', 100, 0, 100, 0, 1);
+
+  perform finance.post_journal(v_reversal, v_actor);
+
+  select count(*) into v_count
+  from finance.journals
+  where id = v_reversal and status = 'posted';
+  if v_count <> 1 then
+    raise exception 'FAIL: exact reversal did not post';
+  end if;
+
+  -- A second reversal of the same original must be rejected.
+  begin
+    insert into finance.journals (
+      entity_id, period_id, journal_number, transaction_date, posting_date,
+      functional_currency, description, reversal_of_journal_id, created_by
+    ) values (
+      v_entity, v_period, 'TEST-REV-DUP-' || substr(gen_random_uuid()::text,1,8),
+      current_date, current_date, 'BDT', 'Duplicate reversal attempt',
+      v_journal, v_actor
+    );
+    raise exception 'FAIL: duplicate reversal was unexpectedly allowed';
+  exception when unique_violation then
+    null;
+  end;
+
+  raise notice 'PASS: balanced posting, source event state, immutability, exact reversal, and duplicate reversal guard';
+end;
+$$;
+
+rollback;
