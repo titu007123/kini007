@@ -179,8 +179,6 @@ create table if not exists finance.journal_lines (
       (functional_debit > 0 and functional_credit = 0) or
       (functional_credit > 0 and functional_debit = 0)
     ),
-  constraint finance_journal_lines_functional_currency_check
-    check (functional_currency = (select functional_currency from finance.journals where id = journal_id))
 );
 
 create index if not exists finance_journal_lines_account_idx
@@ -288,8 +286,9 @@ before update or delete on finance.audit_log
 for each row execute function finance.guard_audit_log_append_only();
 
 -- Posting is restricted to trusted server-side code/service_role.
--- It validates open period, balanced totals, line currency consistency and reversal parity.
-create or replace function finance.post_journal(p_journal_id uuid)
+-- It validates open period, functional-currency balance, currency metadata and reversal parity.
+-- p_posted_by must be supplied by the trusted server after it authenticates the initiating admin.
+create or replace function finance.post_journal(p_journal_id uuid, p_posted_by uuid)
 returns void
 language plpgsql
 security definer
@@ -309,6 +308,7 @@ begin
 
   if not found then raise exception 'Journal not found'; end if;
   if v_journal.status <> 'draft' then raise exception 'Only draft journals can be posted'; end if;
+  if p_posted_by is null then raise exception 'A verified posting actor is required'; end if;
 
   select p.status into v_period_status
   from finance.accounting_periods p
@@ -334,16 +334,6 @@ begin
 
   if v_debit <> v_credit then
     raise exception 'Functional currency journal is not balanced: debit %, credit %', v_debit, v_credit;
-  end if;
-
-  if exists (
-    select 1
-    from finance.journal_lines
-    where journal_id = p_journal_id
-    group by transaction_currency
-    having sum(transaction_debit) <> sum(transaction_credit)
-  ) then
-    raise exception 'Journal is not balanced by transaction currency';
   end if;
 
   if exists (
@@ -398,7 +388,7 @@ begin
   update finance.journals
   set status = 'posted',
       posted_at = now(),
-      posted_by = auth.uid()
+      posted_by = p_posted_by
   where id = p_journal_id;
 end;
 $$;
@@ -430,6 +420,6 @@ revoke all on all functions in schema finance from public, anon, authenticated;
 
 grant select, insert, update, delete on all tables in schema finance to service_role;
 grant usage, select on all sequences in schema finance to service_role;
-grant execute on function finance.post_journal(uuid) to service_role;
+grant execute on function finance.post_journal(uuid, uuid) to service_role;
 
 commit;
