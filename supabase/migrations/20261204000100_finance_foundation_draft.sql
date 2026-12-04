@@ -178,7 +178,7 @@ create table if not exists finance.journal_lines (
     check (
       (functional_debit > 0 and functional_credit = 0) or
       (functional_credit > 0 and functional_debit = 0)
-    ),
+    )
 );
 
 create index if not exists finance_journal_lines_account_idx
