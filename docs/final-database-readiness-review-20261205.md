@@ -7,7 +7,7 @@
 
 ## 1. Executive decision
 
-The owner has completed additional read-only Supabase preflight checks and supplied result exports/screenshots. These newer results clarify several earlier uncertainties, but the evidence is not yet a consistent, complete database snapshot. The Finance Phase 1 migration draft also contains a SQL syntax defect and has not been executed or tested.
+The owner has completed additional read-only Supabase preflight checks and supplied result exports/screenshots. These newer results clarify several earlier uncertainties, but the evidence is not yet a consistent, complete database snapshot. The Finance Phase 1 migration draft contained a trailing-comma SQL syntax defect; that defect has now been corrected on this branch. The migration has still not been executed or tested.
 
 Proceed with documentation and migration repair only. Do not apply the migration to production or staging until the repaired SQL passes static review and the owner confirms a disposable restored staging project.
 
@@ -65,9 +65,9 @@ The repository review did not establish a source-of-truth order, commission calc
 
 ## 5. Migration draft static-review blocker
 
-The current draft file `supabase/migrations/20261204000100_finance_foundation_draft.sql` contains a syntax defect in the `finance.journal_lines` table definition: the final table constraint is followed by a trailing comma immediately before the closing `);`.
+The current draft file `supabase/migrations/20261204000100_finance_foundation_draft.sql` previously contained a syntax defect in the `finance.journal_lines` table definition: a trailing comma after the final table constraint. This has been corrected in commit `75e5ac786dc7d46e849fc6af18464ef2b488c846`.
 
-The migration has not been executed. Additional static and staging review is still required, including:
+This is a source edit only, not proof of SQL validity. The migration has not been executed. Additional static and staging review is still required, including:
 - PostgreSQL syntax validation and object dependency checks.
 - Function ownership and SECURITY DEFINER behavior.
 - Role grants and Supabase service-role/BYPASSRLS behavior.
@@ -115,7 +115,8 @@ Payment gateway adapters, credentials, signed webhooks, membership payment integ
 | Full Q2 schema review | Pending |
 | Q10 full-result confirmation | Pending |
 | Backup and restore verification | Pending |
-| Migration syntax repair and static review | Blocked |
+| Migration syntax repair | <span>Syntax edit committed; execution unverified</span> |
+| Full static review and PostgreSQL validation | Blocked |
 | Disposable staging test | Not started |
 | Production deployment | Not approved |
 
