@@ -16,8 +16,6 @@ begin;
 -- 4) No existing membership prices, plans, seller commission rules, or product rows are changed.
 -- 5) No live gateway credentials or payment provider integrations are created here.
 
-begin;
-
 create schema if not exists finance;
 revoke all on schema finance from public, anon, authenticated;
 grant usage on schema finance to service_role;
@@ -500,8 +498,6 @@ grant execute on function finance.post_journal(uuid, uuid) to service_role;
 -- Companion migration for 20261204000100_finance_foundation_draft.sql
 -- Apply only after the foundation migration has been reviewed and tested in staging.
 -- This migration does not touch commerce, membership, seller, or production data.
-
-begin;
 
 create or replace function finance.guard_journal_header_mutation()
 returns trigger
