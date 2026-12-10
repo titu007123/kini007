@@ -1,7 +1,7 @@
 -- KINI007 Finance Foundation — STAGING REVIEW BUNDLE
--- One transaction containing the foundation plus current hardening.
--- Run only in the restored STAGING project after explicit review.
--- Do not run in Production. This does not alter commerce or membership tables.
+-- Single transaction: foundation plus the latest hardening migration.
+-- Intended only for the restored STAGING project, after owner/accountant review.
+-- Never run this in Production. Existing commerce and membership tables are not altered.
 -- FX convention: fx_rate is functional-currency units per one transaction-currency unit.
 begin;
 
@@ -13,7 +13,6 @@ begin;
 -- 4) No existing membership prices, plans, seller commission rules, or product rows are changed.
 -- 5) No live gateway credentials or payment provider integrations are created here.
 
-begin;
 
 create schema if not exists finance;
 revoke all on schema finance from public, anon, authenticated;
@@ -490,13 +489,12 @@ grant select, insert, update, delete on finance.user_roles to service_role;
 grant usage, select on all sequences in schema finance to service_role;
 grant execute on function finance.post_journal(uuid, uuid) to service_role;
 
--- Hardening is applied before this transaction commits.
+-- Hardening is applied before the transaction commits.
 -- KINI007 Finance Foundation hardening
 -- Companion migration for 20261204000100_finance_foundation_draft.sql
 -- Apply only after the foundation migration has been reviewed and tested in staging.
 -- This migration does not touch commerce, membership, seller, or production data.
 
-begin;
 
 create or replace function finance.guard_journal_header_mutation()
 returns trigger
