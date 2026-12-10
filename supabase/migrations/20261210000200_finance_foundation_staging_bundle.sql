@@ -1,11 +1,8 @@
 -- KINI007 Finance Foundation — STAGING REVIEW BUNDLE
--- Run this file only after approval for a staging test.
--- Do NOT run the two source migrations separately when using this bundle.
--- This bundle creates a separate finance schema; it does not modify commerce or membership tables.
--- It includes the foundation and the hardening changes in ONE transaction.
--- Production is not approved. Do not run this in Production.
+-- One transaction containing the foundation plus current hardening.
+-- Run only in the restored STAGING project after explicit review.
+-- Do not run in Production. This does not alter commerce or membership tables.
 -- FX convention: fx_rate is functional-currency units per one transaction-currency unit.
-
 begin;
 
 -- KINI007 Finance Foundation — Phase 1 (additive, draft migration)
@@ -15,6 +12,8 @@ begin;
 -- 3) It creates a separate finance schema; it does not alter commerce/membership tables.
 -- 4) No existing membership prices, plans, seller commission rules, or product rows are changed.
 -- 5) No live gateway credentials or payment provider integrations are created here.
+
+begin;
 
 create schema if not exists finance;
 revoke all on schema finance from public, anon, authenticated;
@@ -491,13 +490,13 @@ grant select, insert, update, delete on finance.user_roles to service_role;
 grant usage, select on all sequences in schema finance to service_role;
 grant execute on function finance.post_journal(uuid, uuid) to service_role;
 
--- Apply hardening in the same transaction so the initial permissive draft triggers
--- are never committed as the final staging schema.
-
+-- Hardening is applied before this transaction commits.
 -- KINI007 Finance Foundation hardening
 -- Companion migration for 20261204000100_finance_foundation_draft.sql
 -- Apply only after the foundation migration has been reviewed and tested in staging.
 -- This migration does not touch commerce, membership, seller, or production data.
+
+begin;
 
 create or replace function finance.guard_journal_header_mutation()
 returns trigger
@@ -527,6 +526,11 @@ begin
 
   if old.status = 'posted' then
     raise exception 'Posted finance journals are immutable; create a reversal journal';
+  end if;
+
+  if new.status = 'draft'
+     and (new.posted_at is not null or new.posted_by is not null) then
+    raise exception 'Draft journals cannot contain posting metadata';
   end if;
 
   if old.status = 'draft' and new.status = 'posted' then
@@ -622,6 +626,11 @@ begin
   from finance.currencies where currency_code = new.functional_currency;
   if not found or v_fn_active is not true then
     raise exception 'Functional currency is missing or inactive';
+  end if;
+
+  if new.transaction_debit <> round(new.transaction_debit, v_tx_minor)
+     or new.transaction_credit <> round(new.transaction_credit, v_tx_minor) then
+    raise exception 'Transaction amounts exceed the currency minor-unit precision';
   end if;
 
   if new.transaction_currency = new.functional_currency and new.fx_rate <> 1 then
