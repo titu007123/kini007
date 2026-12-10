@@ -101,7 +101,7 @@ One provider-neutral integration layer with adapters for each provider. Provider
 - Keep accounting records and payment evidence according to applicable Bangladesh law and the laws of each future operating jurisdiction.
 
 ## Extensibility and data design
-Use stable internal IDs and provider-neutral interfaces. Do not use provider names as database logic. Keep legal entity, country, currency, timezone, tax regime, and accounting policy as explicit dimensions. Use ISO 4217 currency codes and store money in integer minor units or exact NUMERIC decimals, never floating-point. Preserve FX rate, source, and timestamp used for every conversion. Use schema migrations and API versioning; avoid destructive changes. Add new countries/providers through adapters and configuration rather than rewriting ledger logic.
+Use stable internal IDs and provider-neutral interfaces. Do not use provider names as database logic. Keep legal entity, country, currency, timezone, tax regime, and accounting policy as explicit dimensions. Use ISO 4217 currency codes and store money in integer minor units or exact NUMERIC decimals, never floating-point. Preserve FX rate, source, and timestamp used for every conversion. FX rates use functional-currency units per one transaction-currency unit. Round converted functional amounts to the functional currency's minor-unit precision; journal balancing is performed in functional currency, not independently per transaction currency. Use schema migrations and API versioning; avoid destructive changes. Add new countries/providers through adapters and configuration rather than rewriting ledger logic.
 
 ## Delivery roadmap
 ### Phase 0 — repository and database audit
