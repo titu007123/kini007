@@ -13,6 +13,8 @@ revoke all on function public.is_active_admin() from anon;
 grant execute on function public.is_active_admin() to authenticated;
 
 -- 2) Make the second admin helper independent of caller-controlled search_path.
+--    IMPORTANT: anon EXECUTE is intentionally retained because the public
+--    stores SELECT policy evaluates is_kini007_admin() for {anon,authenticated}.
 create or replace function public.is_kini007_admin()
 returns boolean
 language sql
@@ -31,6 +33,7 @@ $function$;
 revoke all on function public.is_kini007_admin() from public;
 revoke all on function public.is_kini007_admin() from anon;
 grant execute on function public.is_kini007_admin() to authenticated;
+grant execute on function public.is_kini007_admin() to anon;
 
 -- 3) Preserve the existing membership approval/rejection behavior, while
 --    fixing search_path and schema-qualifying all non-local objects.
