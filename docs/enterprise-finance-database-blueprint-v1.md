@@ -196,7 +196,9 @@ Use a configurable hierarchy. Do not hard-code report totals to account names.
 
 Validation rules:
 - A line cannot have both debit and credit greater than zero in the same currency.
-- Posted journal totals must balance: total debits = total credits in transaction currency and functional currency, with documented FX rounding rules.
+- Posted journal totals must balance in the legal entity's functional currency: total functional debits = total functional credits.
+- Each line retains its transaction-currency debit/credit and the FX rate snapshot. FX convention: functional-currency units per one transaction-currency unit. Validate the functional amount per line as transaction amount × FX rate, rounded to the functional currency's minor-unit precision; transaction amounts must respect the transaction currency's minor-unit precision.
+- Mixed-currency journals are not required to balance independently in each transaction currency. A BDT debit and USD credit can balance after conversion to the entity's functional currency. If transaction and functional currencies match, the FX rate must be 1.
 - Use exact NUMERIC or integer minor units; never floating-point for money.
 - Journal lines belonging to a posted journal cannot be edited or deleted through application roles.
 - The posting RPC must validate and post the journal atomically.
