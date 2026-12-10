@@ -80,3 +80,25 @@ Trigger functions are invoked by their attached triggers, not as ordinary client
 ## Deployment status
 
 No SQL permission changes or function replacements have been executed. Finance Foundation remains on hold until the supplemental metadata is reconciled and narrow remediation is tested in Staging. Production remains unchanged.
+
+
+## S2 live Staging result — policy dependencies confirmed
+
+**Observed:** S2 executed successfully and returned **19 policy rows** in the Staging SQL Editor video supplied on 2026-12-10.
+
+The visible rows show admin-helper references across these public tables:
+- `affiliate_commissions`
+- `kini007_membership_payments`
+- `kini007_memberships`
+- `product_categories`
+- `products`
+- `seller_payment_methods`
+- `seller_profiles`
+- `stores`
+- `video_ads`
+
+The visible policy names include admin read/insert/update/delete policies for affiliate commissions, admin update/read policies for membership payments and memberships, product/category administration policies, active-admin read policies for seller payment methods and seller profiles, store management, and video-ad administration.
+
+**Interpretation:** Both admin helper functions are part of existing RLS authorization paths. Do not revoke `authenticated` EXECUTE from either helper. The exact 19-row CSV should be retained as the definitive policy-level evidence because the video viewport truncates some `qual` and `with_check` expressions.
+
+**Next check:** Run S3 to map each enabled public trigger to its trigger function, then S4 to distinguish trigger-only functions from callable RPCs. No database grants or function definitions were changed by S2.
