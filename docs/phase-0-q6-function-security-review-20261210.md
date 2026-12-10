@@ -102,3 +102,21 @@ The visible policy names include admin read/insert/update/delete policies for af
 **Interpretation:** Both admin helper functions are part of existing RLS authorization paths. Do not revoke `authenticated` EXECUTE from either helper. The exact 19-row CSV should be retained as the definitive policy-level evidence because the video viewport truncates some `qual` and `with_check` expressions.
 
 **Next check:** Run S3 to map each enabled public trigger to its trigger function, then S4 to distinguish trigger-only functions from callable RPCs. No database grants or function definitions were changed by S2.
+
+
+## S3 live Staging result — trigger/function mapping confirmed
+
+**Observed:** S3 executed successfully and returned **5 trigger rows** in the Staging SQL Editor video supplied on 2026-12-10.
+
+The visible mapping confirms:
+- `affiliate_commissions` → `kini007_set_affiliate_commission_updated_at()`
+- `kini007_membership_payments` → `kini007_validate_payment_insert()`
+- `kini007_memberships` → `kini007_validate_membership_insert()`
+- `products` → `update_product_price_timestamp()`
+- `products` → `kini007_sync_product_category_fields()`
+
+The mapping shows that the membership/payment validation functions are attached to INSERT triggers, while the two product triggers maintain product metadata and the affiliate trigger maintains the commission update timestamp.
+
+**Interpretation:** These functions are trigger entry points, not ordinary callable RPC endpoints. Do not revoke or alter their privileges/triggers as part of the RPC hardening plan without a separate PostgreSQL trigger/privilege test. Preserve all five triggers during Finance Phase 1.
+
+**Next check:** Run S4 to classify the nine public functions by return type and identify trigger functions separately from callable RPC functions. No database grants, function definitions, or triggers were changed by S3.
