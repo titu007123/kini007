@@ -18,6 +18,10 @@ declare
   v_reversal uuid;
   v_fx_journal uuid;
   v_bad_fx_journal uuid;
+  v_same_currency_journal uuid;
+  v_precision_journal uuid;
+  v_currency_mismatch_journal uuid;
+  v_fx_reversal uuid;
   v_actor uuid;
   v_count integer;
 begin
@@ -168,6 +172,111 @@ begin
     end if;
   end;
 
+  -- Same-currency lines must use an FX rate of exactly 1.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-SAME-FX-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Same-currency FX rejection test', v_actor
+  ) returning id into v_same_currency_journal;
+
+  begin
+    insert into finance.journal_lines (
+      entity_id, journal_id, line_number, account_id,
+      transaction_currency, functional_currency,
+      transaction_debit, transaction_credit,
+      functional_debit, functional_credit, fx_rate
+    ) values (
+      v_entity, v_same_currency_journal, 1, v_cash, 'BDT', 'BDT',
+      1, 0, 1, 0, 1.01
+    );
+    raise exception 'FAIL: same-currency FX rate other than 1 was unexpectedly accepted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: same-currency FX rate other than 1 was unexpectedly accepted' then raise; end if;
+    if sqlerrm not like 'FX rate must equal 1 when transaction and functional currencies match%' then raise; end if;
+  end;
+
+  -- BDT transaction amounts cannot contain fractions smaller than one paisa.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-PRECISION-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Currency precision rejection test', v_actor
+  ) returning id into v_precision_journal;
+
+  begin
+    insert into finance.journal_lines (
+      entity_id, journal_id, line_number, account_id,
+      transaction_currency, functional_currency,
+      transaction_debit, transaction_credit,
+      functional_debit, functional_credit, fx_rate
+    ) values (
+      v_entity, v_precision_journal, 1, v_cash, 'BDT', 'BDT',
+      1.001, 0, 1.00, 0, 1
+    );
+    raise exception 'FAIL: excess transaction decimal places were unexpectedly accepted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: excess transaction decimal places were unexpectedly accepted' then raise; end if;
+    if sqlerrm not like 'Transaction amounts exceed the currency minor-unit precision%' then raise; end if;
+  end;
+
+  -- Every line must use the same functional currency as its journal header.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-CURRENCY-MISMATCH-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Functional currency mismatch test', v_actor
+  ) returning id into v_currency_mismatch_journal;
+
+  begin
+    insert into finance.journal_lines (
+      entity_id, journal_id, line_number, account_id,
+      transaction_currency, functional_currency,
+      transaction_debit, transaction_credit,
+      functional_debit, functional_credit, fx_rate
+    ) values (
+      v_entity, v_currency_mismatch_journal, 1, v_cash, 'USD', 'USD',
+      1, 0, 1, 0, 1
+    );
+    raise exception 'FAIL: journal line functional currency mismatch was unexpectedly accepted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: journal line functional currency mismatch was unexpectedly accepted' then raise; end if;
+    if sqlerrm not like 'Journal line entity and functional currency must match its journal%' then raise; end if;
+  end;
+
+  -- Exact reversal of a mixed-currency journal must also post.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, reversal_of_journal_id, created_by
+  ) values (
+    v_entity, v_period, 'TEST-FX-REV-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Mixed-currency FX reversal test',
+    v_fx_journal, v_actor
+  ) returning id into v_fx_reversal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate, fx_source, fx_timestamp
+  ) values
+    (v_entity, v_fx_reversal, 1, v_cash, 'BDT', 'BDT', 0, 12000, 0, 12000, 1,
+     'smoke-test-reversal', pg_catalog.now()),
+    (v_entity, v_fx_reversal, 2, v_income, 'USD', 'BDT', 100, 0, 12000, 0, 120,
+     'smoke-test-reversal', pg_catalog.now());
+
+  perform finance.post_journal(v_fx_reversal, v_actor);
+
+  select count(*) into v_count
+  from finance.journals
+  where id = v_fx_reversal and status = 'posted';
+  if v_count <> 1 then
+    raise exception 'FAIL: exact mixed-currency reversal did not post';
+  end if;
+
   -- Posted journal update must fail.
   begin
     update finance.journals set description = 'tampered'
@@ -225,7 +334,7 @@ begin
     null;
   end;
 
-  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting, invalid FX rejection, immutability, exact reversal, and duplicate reversal guard';
+  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and reversal, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
 end;
 $$;
 
