@@ -74,6 +74,7 @@ jobs:
             v_table_count integer;
             v_bad_table text;
             v_bad_function text;
+            v_posting_is_hardened boolean;
           begin
             select count(*) into v_table_count
             from pg_catalog.pg_class c
@@ -117,7 +118,27 @@ jobs:
               raise exception 'service_role cannot execute finance.post_journal(uuid, uuid)';
             end if;
 
-            raise notice 'PASS: nine finance tables, forced RLS, browser-role isolation, and service-role posting RPC grant';
+            if has_table_privilege('service_role', 'finance.journals', 'UPDATE')
+               or has_table_privilege('service_role', 'finance.journal_lines', 'UPDATE')
+               or has_table_privilege('service_role', 'finance.audit_log', 'UPDATE')
+               or has_table_privilege('service_role', 'finance.audit_log', 'DELETE') then
+              raise exception 'service_role has a prohibited direct mutation privilege';
+            end if;
+
+            select p.prosecdef
+                   and coalesce(p.proconfig, array[]::text[]) @> array['search_path=""']
+              into v_posting_is_hardened
+            from pg_catalog.pg_proc p
+            join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'finance'
+              and p.proname = 'post_journal'
+              and pg_catalog.pg_get_function_identity_arguments(p.oid) = 'p_journal_id uuid, p_posted_by uuid';
+
+            if v_posting_is_hardened is distinct from true then
+              raise exception 'post_journal must be SECURITY DEFINER with an empty search_path';
+            end if;
+
+            raise notice 'PASS: nine finance tables, forced RLS, browser-role isolation, restricted direct mutations, and hardened posting RPC';
           end
           $verify$;
           SQL
