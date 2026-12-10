@@ -460,7 +460,7 @@ All schema changes should be additive and versioned. If a release fails, disable
 9. Approved affiliate commission is posted at most once when recognition criteria are met.
 10. Paid affiliate commission clears receivable only after reconciliation.
 11. Seller gross sales are not reported as KINI007 revenue; only earned platform commission is.
-12. Every posted journal balances in transaction and functional currency.
+12. Every posted journal balances in functional currency. Each line's functional amount is validated against its recorded FX rate and currency precision; mixed-currency transaction totals are not separately balanced by currency.
 13. Posted journals and journal lines cannot be edited/deleted by normal application roles.
 14. Reversal journals reference the original and preserve the original entry.
 15. Closed periods reject ordinary backdated postings.
