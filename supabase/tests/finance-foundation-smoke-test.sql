@@ -16,7 +16,7 @@ declare
   v_source uuid;
   v_journal uuid;
   v_reversal uuid;
-  v_actor uuid := gen_random_uuid();
+  v_actor uuid;
   v_count integer;
 begin
   insert into finance.legal_entities (
@@ -28,6 +28,20 @@ begin
     'Asia/Dhaka',
     'BDT'
   ) returning id into v_entity;
+
+  -- Use an existing Auth user so the finance.user_roles foreign key is valid.
+  -- This temporary test role is rolled back with the transaction below.
+  select u.id into v_actor
+  from auth.users u
+  order by u.created_at
+  limit 1;
+
+  if v_actor is null then
+    raise exception 'No Auth user exists for the smoke test; create/use a test Auth user first';
+  end if;
+
+  insert into finance.user_roles (user_id, entity_id, role_code, is_active)
+  values (v_actor, v_entity, 'accountant', true);
 
   insert into finance.accounting_periods (
     entity_id, period_code, starts_on, ends_on
