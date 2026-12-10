@@ -26,6 +26,8 @@ declare
   v_bad_fx_reversal uuid;
   v_unauthorized_journal uuid;
   v_closed_period_journal uuid;
+  v_unvalidated_source_journal uuid;
+  v_unvalidated_source uuid;
   v_actor uuid;
   v_count integer;
 begin
@@ -360,6 +362,41 @@ begin
     if sqlerrm not like 'Posting actor does not have an active finance posting role%' then raise; end if;
   end;
 
+  -- A journal linked to a non-validated source event must not post.
+  insert into finance.source_events (
+    entity_id, source_module, source_record_type, source_record_id,
+    event_type, idempotency_key, status
+  ) values (
+    v_entity, 'test', 'smoke_test', gen_random_uuid()::text,
+    'test.unvalidated', 'test:' || gen_random_uuid()::text, 'received'
+  ) returning id into v_unvalidated_source;
+
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, source_event_id, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-SOURCE-STATE-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', v_unvalidated_source,
+    'Unvalidated source event rejection test', v_actor
+  ) returning id into v_unvalidated_source_journal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate
+  ) values
+    (v_entity, v_unvalidated_source_journal, 1, v_cash, 'BDT', 'BDT', 5, 0, 5, 0, 1),
+    (v_entity, v_unvalidated_source_journal, 2, v_income, 'BDT', 'BDT', 0, 5, 0, 5, 1);
+
+  begin
+    perform finance.post_journal(v_unvalidated_source_journal, v_actor);
+    raise exception 'FAIL: journal with an unvalidated source event was unexpectedly posted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: journal with an unvalidated source event was unexpectedly posted' then raise; end if;
+    if sqlerrm not like 'Source event must belong to the journal entity and be validated%' then raise; end if;
+  end;
+
   -- A balanced journal must not post into a closed accounting period.
   insert into finance.journals (
     entity_id, period_id, journal_number, transaction_date, posting_date,
@@ -400,6 +437,17 @@ begin
     if sqlerrm not like 'Posted finance journals are immutable%' then
       raise;
     end if;
+  end;
+
+  -- Audit records must be append-only.
+  begin
+    update finance.audit_log
+    set reason = 'tampered'
+    where object_type = 'journal' and object_id = v_journal::text;
+    raise exception 'FAIL: finance audit log update was unexpectedly allowed';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: finance audit log update was unexpectedly allowed' then raise; end if;
+    if sqlerrm not like 'Finance audit log is append-only%' then raise; end if;
   end;
 
   -- Create an exact reversal and verify it posts.
@@ -445,7 +493,7 @@ begin
     null;
   end;
 
-  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and exact reversal, split-rate reversal rejection, unauthorized actor rejection, closed-period rejection, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
+  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and exact reversal, split-rate reversal rejection, unauthorized actor rejection, unvalidated source-event rejection, closed-period rejection, audit-log append-only guard, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
 end;
 $$;
 
