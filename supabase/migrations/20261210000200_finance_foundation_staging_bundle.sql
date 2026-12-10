@@ -84,6 +84,7 @@ create table if not exists finance.accounting_periods (
   closed_by uuid,
   created_at timestamptz not null default now(),
   constraint finance_periods_entity_code_unique unique (entity_id, period_code),
+  constraint finance_periods_entity_id_unique unique (entity_id, id),
   constraint finance_periods_entity_dates_unique unique (entity_id, starts_on, ends_on),
   constraint finance_periods_dates_check check (ends_on >= starts_on)
 );
