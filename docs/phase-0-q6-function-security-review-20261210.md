@@ -205,3 +205,28 @@ The draft:
 **HOLD:** Do not execute this migration yet. The S2 CSV with each policy's `roles`, `cmd`, `qual`, and `with_check` has not been inspected. Confirm no anon-targeted policy requires execution of either helper before finalizing the anon revokes. Also perform a syntax/test run against a disposable Staging clone or verified rollback-ready Staging backup before applying.
 
 No database changes have been made.
+
+
+## PR #32 full-file review reconciliation — 2026-12-10
+
+The current branch comparison against `main` contains 18 added files (38 commits; 0 deletions). All 18 files were reopened for this review. The earlier Q6 narrative contained a stale count inconsistency: one section described eight function rows, while the live S1/S4 checks report nine public function objects. The live S1/S4 classification is the current evidence:
+- 2 admin helper functions;
+- 1 membership review RPC;
+- 5 row-trigger functions;
+- 1 event-trigger function (`rls_auto_enable`).
+Total: 9.
+
+### PR review findings — blockers before staging execution
+
+1. **Do not use the standalone draft + hardening files and the staging bundle together.** The staging bundle is a combined single-transaction copy of the finance foundation and finance hardening logic. Applying the bundle after either standalone migration would replay overlapping DDL. Select exactly one reviewed execution path after tests; do not run all three.
+2. **The finance foundation is not yet an operational accounting product.** No legal entity, chart of accounts, periods, opening balances, finance UI, membership/affiliate source-event adapters, or reconciliation workflows are seeded or integrated. This is intentional; do not invent these values.
+3. **Posting control:** the bundle's journal-header trigger validates that the `posted_by` UUID has an active accountant/finance_manager/super_admin role. The posting RPC also validates the role. However, `p_posted_by` is still an input parameter, so its integrity depends on the service-role key being server-only and the server deriving the actor from a verified session. Never expose or accept this UUID as a trusted browser assertion.
+4. **FX policy documentation needs alignment.** The bundle correctly defines `fx_rate` as functional-currency units per transaction-currency unit and enforces rounded line conversion plus functional-currency journal balance. The architecture document still contains wording that can be read as requiring every mixed-currency transaction currency to balance independently. Clarify the policy: each line retains its original transaction amount, but the journal balances in the entity's functional currency; FX conversion and rounding are validated per line.
+5. **Smoke test is only a rollback test.** It requires at least one Auth user and a temporary finance posting role, then tests balanced posting, source-event state, posted immutability, exact reversal, and duplicate-reversal protection. It does not test concurrent posting, RLS behavior for real client roles, unauthorized actor spoofing through a service endpoint, or backup/restore.
+6. **Admin function migration remains separate.** `20261211000100_harden_admin_membership_functions.sql` is not included in the finance staging bundle. It must be reviewed/applied as a separate, later security change only after S2 policy roles are confirmed and the admin/membership regression tests are designed. The current S2 result shows a public `stores` policy requires anon execution of `is_kini007_admin()`; the migration explicitly grants anon back to that helper. Preserve authenticated EXECUTE on both helpers and on the membership-review RPC.
+7. **Q6 historical export mismatch:** the older repository blueprint and Q6 workbook disagree with the latest live nine-function result. Use the latest live S1–S5 outputs as the current snapshot, but retain the older mismatch as historical context. Re-run one same-session Q6 export before any final grant change.
+8. **Staging readiness:** the Supabase project was shown as Healthy but its dashboard reported no backups and no migrations; it was a schema-only restore. It is not a verified disposable restore with a tested recovery path. No migration is approved to run until a backup/restore checkpoint exists.
+
+### Review decision
+
+**PR #32 remains Draft / NOT READY FOR MERGE or execution.** The finance SQL is a useful isolated foundation draft, but static review is not PostgreSQL execution validation. Required next steps: align FX documentation, choose one migration path, validate the exact SQL against a disposable restored staging database, run smoke and authorization tests, and separately approve the admin-function hardening migration. No Staging or Production database changes were made by this review.
