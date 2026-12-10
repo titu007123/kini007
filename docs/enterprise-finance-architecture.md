@@ -30,11 +30,23 @@ Recommended additional controls inside the finance workspace (not separate top-l
 ## Accounting foundation
 Use double-entry accounting, not independent editable income/expense totals.
 - Chart of Accounts is hierarchical and supports account code, account name, account type, parent account, normal balance, currency policy, tax mapping, active state, and effective dates.
-- Every posted journal entry balances: total debits equal total credits in the transaction currency and functional currency, subject to documented FX rounding rules.
-- Journal lines carry legal entity, branch/country where applicable, account, counterparty, source module, source record, transaction currency, functional currency, FX rate snapshot, debit/credit, tax code, and dimensions (e.g. marketplace, affiliate, membership).
+- Every posted journal entry balances in the legal entity's functional currency: total functional debits equal total functional credits. A journal may contain lines in different transaction currencies, so the transaction-currency amounts are not summed across currencies or required to balance independently by currency. Each line preserves its original transaction amount and currency; where conversion is required, its functional amount must equal the transaction amount multiplied by the recorded FX rate and rounded to the functional currency's minor-unit precision.
+- Journal lines carry legal entity, branch/country where applicable, account, counterparty, source module, source record, transaction currency, functional currency, FX rate snapshot, debit/credit, tax code, and dimensions (e.g. marketplace, affiliate, membership). Define FX rate as functional-currency units for one unit of transaction currency; preserve the rate source and timestamp. When transaction and functional currencies are the same, the rate must be 1.
 - Financial reports are generated from posted journal lines. Draft, pending, failed, and unverified events are excluded.
 - Closed accounting periods cannot accept ordinary backdated postings. Corrections require controlled adjustment entries and audit approval.
 - Store timestamps in UTC; render in the user/entity timezone. Keep transaction date, posting date, settlement date, and value date distinct.
+
+
+### Foreign-currency and journal-balancing policy
+
+- **Functional currency** is the legal entity's accounting/reporting currency. The foundation requires each journal header and its lines to use that entity's functional currency.
+- **Transaction currency** is the currency in which an individual source amount was denominated. Different lines in one journal may have different transaction currencies.
+- **FX-rate convention:** `fx_rate` means functional-currency units per one transaction-currency unit. For example, if one USD converts to 110 BDT, record 110 when BDT is the functional currency and USD is the transaction currency.
+- For each line, calculate the functional debit or credit as the transaction debit or credit multiplied by the recorded FX rate, rounded to the functional currency's configured minor-unit precision. The line must have only one debit/credit side in each currency.
+- **Journal-level balancing is performed in functional currency only:** sum(functional_debit) must equal sum(functional_credit). Do not add USD amounts to BDT amounts, and do not require each transaction currency to balance independently in a mixed-currency journal.
+- For same-currency lines, transaction currency must equal functional currency and FX rate must be 1.
+- Preserve the original transaction amount, transaction currency, FX rate, FX source, and FX timestamp for auditability. FX differences caused by settlement or remeasurement require separately designed accounting entries; do not silently overwrite the original rate.
+- FX rates, precision, and rounding policy must be confirmed by the accountant before live posting. The current foundation enforces line conversion and functional-currency balancing; it does not implement period-end revaluation.
 
 ## Suggested account groups
 - Assets: bank, cash, gateway clearing, accounts receivable, seller/affiliate receivable (only when earned and approved), prepaid expenses, tax recoverable.
