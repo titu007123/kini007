@@ -698,6 +698,17 @@ begin
     raise exception 'Journal functional currency must match the active legal entity';
   end if;
 
+  -- A source event may be posted only by its own legal entity and only after validation.
+  if v_journal.source_event_id is not null and not exists (
+    select 1
+    from finance.source_events se
+    where se.id = v_journal.source_event_id
+      and se.entity_id = v_journal.entity_id
+      and se.status = 'validated'
+  ) then
+    raise exception 'Source event must belong to the journal entity and be validated before posting';
+  end if;
+
   select p.status into v_period_status
   from finance.accounting_periods p
   where p.id = v_journal.period_id
