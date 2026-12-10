@@ -79,7 +79,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $function$
 declare
   v_journal_id uuid;
   v_journal finance.journals%rowtype;
@@ -148,7 +148,7 @@ begin
 
   return new;
 end;
-$;
+$function$;
 
 drop trigger if exists finance_journal_line_immutable_trg on finance.journal_lines;
 create trigger finance_journal_line_immutable_trg
@@ -161,7 +161,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $function$
 declare
   v_journal finance.journals%rowtype;
   v_line_count integer;
@@ -222,7 +222,7 @@ begin
       and (a.is_active is not true
         or v_journal.posting_date < a.effective_from
         or (a.effective_to is not null and v_journal.posting_date > a.effective_to)
-        or a.allow_manual_posting is not true)
+        or (v_journal.source_event_id is null and a.allow_manual_posting is not true))
   ) then
     raise exception 'Journal contains an inactive, out-of-date, or non-postable account';
   end if;
@@ -283,7 +283,7 @@ begin
       'posting_date', v_journal.posting_date, 'source_event_id', v_journal.source_event_id)
   );
 end;
-$;
+$function$;
 
 -- Keep the posting RPC unavailable to browser-facing roles.
 revoke all on function finance.post_journal(uuid, uuid) from public, anon, authenticated;
