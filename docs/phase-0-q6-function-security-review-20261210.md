@@ -1,0 +1,82 @@
+# KINI007 Q6 Function Security Review — Evidence and Remediation Plan
+
+**Date:** 2026-12-10  
+**Environment:** Supabase Staging `kffnayajsohtxlmvyddc`  
+**Evidence:** User-exported Q6 function inventory/definitions and Q5 policy output from the same preflight exercise.  
+**Status:** Review performed; no database grants or function definitions changed.
+
+## Executive conclusion
+
+The earlier statement that all nine functions were equally callable was too broad. The exported Q6 data shows nine functions with different roles:
+
+- Two admin-check helper functions are SECURITY DEFINER and have broad effective EXECUTE privileges.
+- One membership-review RPC is SECURITY DEFINER and has an explicit admin check in its body, but its EXECUTE privilege is also available to anon in the metadata.
+- Four trigger functions are SECURITY DEFINER or invoker functions; trigger functions cannot be called as ordinary PostgREST RPCs merely because EXECUTE is granted.
+- Two additional trigger functions are invoker functions.
+
+Therefore, **do not blanket-revoke EXECUTE on all public functions**. The correct remediation is narrow and must preserve RLS policy helper execution and trigger behavior.
+
+## Function-by-function evidence
+
+| Function | SECURITY DEFINER | search_path | anon EXECUTE | authenticated EXECUTE | Role / observation |
+|---|---:|---|---:|---:|---|
+| `is_active_admin()` | Yes | empty | Yes | Yes | RLS helper referenced by admin policies |
+| `is_kini007_admin()` | Yes | public | Yes | Yes | RLS helper referenced by multiple policies |
+| `kini007_review_membership_payment(uuid, boolean)` | Yes | public | Yes | Yes | RPC; body checks `is_kini007_admin()` before changing payment/membership |
+| `kini007_set_affiliate_commission_updated_at()` | No | public | Yes | Yes | Trigger function |
+| `kini007_sync_product_category_fields()` | No | empty | Yes | Yes | Trigger function |
+| `kini007_validate_membership_insert()` | Yes | empty | No | Yes | Trigger function; enforces caller ownership and official price |
+| `kini007_validate_payment_insert()` | Yes | empty | No | Yes | Trigger function; enforces caller ownership and pending membership |
+| `update_product_price_timestamp()` | No | not set | Yes | Yes | Trigger function |
+
+The Q6 workbook contains nine rows including the header, therefore eight function records are visible in the exported workbook at this location. The earlier live Q6 narration reported nine functions; reconcile the live exported Q6 CSV/workbook and the current database result before treating the total as final. The function names listed above are the eight data rows in the workbook inspected for this review.
+
+## Important policy dependencies
+
+The Q5 policy export confirms that:
+- `is_kini007_admin()` is called by policies on `affiliate_commissions`, `kini007_membership_payments`, `kini007_memberships`, `product_categories`, `products`, `stores`, and `video_ads`.
+- `is_active_admin()` is called by policies on `seller_payment_methods` and `seller_profiles`.
+
+These helper functions must remain executable by authenticated users for RLS policy evaluation. Revoking their EXECUTE privilege from authenticated could break admin reads and writes across the marketplace.
+
+## Risk assessment
+
+### A. Admin helper functions
+
+Both admin helpers are SECURITY DEFINER. `is_active_admin()` has an empty search_path and uses `public.admin_users`; this is a good hardening pattern. `is_kini007_admin()` sets search_path to `public`, so it should be changed to an empty search_path and use fully qualified references, including `auth.uid()`, after dependency and behavior tests.
+
+The helpers return a boolean based on the current request's `auth.uid()`; broad anon EXECUTE does not itself grant admin access, because an unauthenticated request has no authenticated user identity. Nonetheless, revoke anon EXECUTE as a least-privilege measure while retaining authenticated EXECUTE for policy evaluation.
+
+### B. Membership review RPC
+
+`kini007_review_membership_payment(uuid, boolean)` is SECURITY DEFINER and sets search_path to `public`. Its body calls `public.is_kini007_admin()` and raises `Admin access required` before selecting or modifying membership payment rows. It locks both records, requires pending states, validates duration, and sets reviewer fields using `auth.uid()`.
+
+This explicit authorization is important, but the function should still be hardened:
+- Set an empty search_path and schema-qualify all object references, including `auth.uid()` and `make_interval()` if required by the SQL resolution strategy.
+- Revoke EXECUTE from `anon`.
+- Grant EXECUTE to `authenticated` only after verifying the frontend uses this RPC and testing both admin approval and non-admin denial.
+- Keep the admin check inside the function; do not rely only on frontend visibility or RLS.
+- Do not change the membership price/plan workflow.
+
+### C. Trigger functions
+
+Trigger functions are invoked by their attached triggers, not as ordinary client RPCs. Their EXECUTE ACL should not be changed as if they were public business RPC endpoints without understanding PostgreSQL trigger behavior and Supabase deployment defaults. Preserve the existing triggers and validate them with seller membership/payment/product workflows.
+
+## Recommended narrow remediation (not yet executed)
+
+1. Confirm the current live Q6 export contains all function rows and owners; the current workbook count differs from the earlier reported count.
+2. Inspect the function owner and explicit ACL for each row using the supplemental read-only diagnostic.
+3. Harden `is_kini007_admin()` and `kini007_review_membership_payment()` with empty search_path and fully qualified references.
+4. Revoke anon EXECUTE from the two admin helper functions and the membership review RPC.
+5. Retain authenticated EXECUTE on both admin helpers because existing RLS policies depend on them.
+6. Retain authenticated EXECUTE on the membership review RPC only if the admin UI calls it; test admin approval/rejection and non-admin denial.
+7. Leave trigger-function grants and trigger definitions unchanged in this remediation.
+8. Test all affected policy paths and membership checkout/review before considering the permission change complete.
+
+## Supplemental diagnostic added
+
+`supabase/diagnostics/finance-phase0-q6-function-review.sql` provides read-only queries for function owner/ACL, policy dependencies, trigger attachments, and trigger-vs-RPC classification. Run each SELECT separately in Staging and share results after redacting any sensitive function text.
+
+## Deployment status
+
+No SQL permission changes or function replacements have been executed. Finance Foundation remains on hold until the supplemental metadata is reconciled and narrow remediation is tested in Staging. Production remains unchanged.
