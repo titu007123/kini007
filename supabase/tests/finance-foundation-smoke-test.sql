@@ -22,6 +22,8 @@ declare
   v_precision_journal uuid;
   v_currency_mismatch_journal uuid;
   v_fx_reversal uuid;
+  v_fx_original_split_test uuid;
+  v_bad_fx_reversal uuid;
   v_actor uuid;
   v_count integer;
 begin
@@ -277,6 +279,59 @@ begin
     raise exception 'FAIL: exact mixed-currency reversal did not post';
   end if;
 
+  -- Negative reversal test: preserve aggregate amounts but split the USD
+  -- reversal across two different FX rates. The FX-rate parity guard must reject it.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-FX-ORIG-SPLIT-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Original for FX-rate parity rejection test', v_actor
+  ) returning id into v_fx_original_split_test;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate, fx_source, fx_timestamp
+  ) values
+    (v_entity, v_fx_original_split_test, 1, v_cash, 'BDT', 'BDT', 12000, 0, 12000, 0, 1,
+     'smoke-test', pg_catalog.now()),
+    (v_entity, v_fx_original_split_test, 2, v_income, 'USD', 'BDT', 0, 100, 0, 12000, 120,
+     'smoke-test', pg_catalog.now());
+
+  perform finance.post_journal(v_fx_original_split_test, v_actor);
+
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, reversal_of_journal_id, created_by
+  ) values (
+    v_entity, v_period, 'TEST-FX-REV-BAD-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Invalid split-rate reversal attempt',
+    v_fx_original_split_test, v_actor
+  ) returning id into v_bad_fx_reversal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate, fx_source, fx_timestamp
+  ) values
+    (v_entity, v_bad_fx_reversal, 1, v_cash, 'BDT', 'BDT', 0, 12000, 0, 12000, 1,
+     'smoke-test-reversal', pg_catalog.now()),
+    (v_entity, v_bad_fx_reversal, 2, v_income, 'USD', 'BDT', 50, 0, 5999.50, 0, 119.99,
+     'smoke-test-reversal', pg_catalog.now()),
+    (v_entity, v_bad_fx_reversal, 3, v_income, 'USD', 'BDT', 50, 0, 6000.50, 0, 120.01,
+     'smoke-test-reversal', pg_catalog.now());
+
+  begin
+    perform finance.post_journal(v_bad_fx_reversal, v_actor);
+    raise exception 'FAIL: split-rate reversal was unexpectedly accepted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: split-rate reversal was unexpectedly accepted' then raise; end if;
+    if sqlerrm not like 'Reversal lines must exactly mirror the original journal%' then raise; end if;
+  end;
+
   -- Posted journal update must fail.
   begin
     update finance.journals set description = 'tampered'
@@ -334,7 +389,7 @@ begin
     null;
   end;
 
-  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and reversal, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
+  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and exact reversal, split-rate reversal rejection, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
 end;
 $$;
 
