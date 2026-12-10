@@ -66,6 +66,58 @@ jobs:
       - name: Run transactional finance smoke tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/finance-foundation-smoke-test.sql
 
-      - name: Confirm migration objects exist
+      - name: Verify finance schema security and object invariants
         run: |
-          psql -v ON_ERROR_STOP=1 -c "select count(*) = 9 as nine_finance_tables_present from information_schema.tables where table_schema = 'finance' and table_type = 'BASE TABLE';"
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $
+          declare
+            v_table_count integer;
+            v_bad_table text;
+            v_bad_function text;
+          begin
+            select count(*) into v_table_count
+            from pg_catalog.pg_class c
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'finance' and c.relkind = 'r';
+
+            if v_table_count <> 9 then
+              raise exception 'Expected 9 finance tables, found %', v_table_count;
+            end if;
+
+            select c.relname into v_bad_table
+            from pg_catalog.pg_class c
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'finance'
+              and c.relkind = 'r'
+              and (not c.relrowsecurity or not c.relforcerowsecurity)
+            limit 1;
+
+            if v_bad_table is not null then
+              raise exception 'RLS is not enabled and forced on finance table %', v_bad_table;
+            end if;
+
+            if has_schema_privilege('anon', 'finance', 'USAGE')
+               or has_schema_privilege('authenticated', 'finance', 'USAGE') then
+              raise exception 'Browser roles must not have finance schema USAGE';
+            end if;
+
+            select p.proname into v_bad_function
+            from pg_catalog.pg_proc p
+            join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'finance'
+              and (has_function_privilege('anon', p.oid, 'EXECUTE')
+                   or has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+            limit 1;
+
+            if v_bad_function is not null then
+              raise exception 'Browser role can execute finance function %', v_bad_function;
+            end if;
+
+            if not has_function_privilege('service_role', 'finance.post_journal(uuid, uuid)', 'EXECUTE') then
+              raise exception 'service_role cannot execute finance.post_journal(uuid, uuid)';
+            end if;
+
+            raise notice 'PASS: nine finance tables, forced RLS, browser-role isolation, and service-role posting RPC grant';
+          end
+          $;
+          SQL
