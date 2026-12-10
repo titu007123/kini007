@@ -18,6 +18,9 @@ create schema if not exists finance;
 revoke all on schema finance from public, anon, authenticated;
 grant usage on schema finance to service_role;
 
+-- Future finance functions created by this migration owner must not inherit PUBLIC EXECUTE.
+alter default privileges in schema finance revoke execute on functions from public;
+
 create table if not exists finance.currencies (
   currency_code char(3) primary key,
   currency_name text not null,
@@ -392,26 +395,27 @@ begin
 
     if exists (
       with original_lines as (
-        select account_id, transaction_currency,
+        select account_id, transaction_currency, fx_rate,
           sum(transaction_debit) as debit, sum(transaction_credit) as credit,
           sum(functional_debit) as f_debit, sum(functional_credit) as f_credit
         from finance.journal_lines
         where journal_id = v_journal.reversal_of_journal_id
-        group by account_id, transaction_currency
+        group by account_id, transaction_currency, fx_rate
       ),
       reversal_lines as (
-        select account_id, transaction_currency,
+        select account_id, transaction_currency, fx_rate,
           sum(transaction_debit) as debit, sum(transaction_credit) as credit,
           sum(functional_debit) as f_debit, sum(functional_credit) as f_credit
         from finance.journal_lines
         where journal_id = p_journal_id
-        group by account_id, transaction_currency
+        group by account_id, transaction_currency, fx_rate
       )
       select 1
       from original_lines o
       full join reversal_lines r
         on r.account_id = o.account_id
        and r.transaction_currency = o.transaction_currency
+       and r.fx_rate = o.fx_rate
       where coalesce(r.debit,0) <> coalesce(o.credit,0)
          or coalesce(r.credit,0) <> coalesce(o.debit,0)
          or coalesce(r.f_debit,0) <> coalesce(o.f_credit,0)
@@ -739,23 +743,24 @@ begin
     end if;
     if exists (
       with original_lines as (
-        select account_id, transaction_currency,
+        select account_id, transaction_currency, fx_rate,
           sum(transaction_debit) debit, sum(transaction_credit) credit,
           sum(functional_debit) f_debit, sum(functional_credit) f_credit
         from finance.journal_lines
         where journal_id = v_journal.reversal_of_journal_id
-        group by account_id, transaction_currency
+        group by account_id, transaction_currency, fx_rate
       ),
       reversal_lines as (
-        select account_id, transaction_currency,
+        select account_id, transaction_currency, fx_rate,
           sum(transaction_debit) debit, sum(transaction_credit) credit,
           sum(functional_debit) f_debit, sum(functional_credit) f_credit
         from finance.journal_lines where journal_id = p_journal_id
-        group by account_id, transaction_currency
+        group by account_id, transaction_currency, fx_rate
       )
       select 1 from original_lines o
       full join reversal_lines r
         on r.account_id = o.account_id and r.transaction_currency = o.transaction_currency
+       and r.fx_rate = o.fx_rate
       where coalesce(r.debit,0) <> coalesce(o.credit,0)
          or coalesce(r.credit,0) <> coalesce(o.debit,0)
          or coalesce(r.f_debit,0) <> coalesce(o.f_credit,0)
