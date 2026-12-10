@@ -1,0 +1,71 @@
+name: KINI007 Finance Foundation - PostgreSQL 17
+
+on:
+  push:
+    branches:
+      - feature/finance-foundation-hardening
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/finance-foundation-smoke-test.sql"
+      - ".github/workflows/finance-foundation-postgres17.yml"
+  pull_request:
+    branches:
+      - feature/finance-foundation-hardening
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/finance-foundation-smoke-test.sql"
+      - ".github/workflows/finance-foundation-postgres17.yml"
+  workflow_dispatch:
+
+jobs:
+  finance-foundation:
+    name: Apply migration and smoke tests on PostgreSQL 17
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: kini007_finance_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kini007_finance_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: kini007_finance_test
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare minimal Supabase-compatible test prerequisites
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create table auth.users (
+            id uuid primary key,
+            created_at timestamptz not null default now()
+          );
+          insert into auth.users (id)
+          values ('00000000-0000-4000-8000-000000000001');
+          SQL
+
+      - name: Apply finance foundation staging bundle
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261210000200_finance_foundation_staging_bundle.sql
+
+      - name: Run transactional finance smoke tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/finance-foundation-smoke-test.sql
+
+      - name: Confirm migration objects exist
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "select count(*) = 9 as nine_finance_tables_present from information_schema.tables where table_schema = 'finance' and table_type = 'BASE TABLE';"
