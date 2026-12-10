@@ -24,6 +24,8 @@ declare
   v_fx_reversal uuid;
   v_fx_original_split_test uuid;
   v_bad_fx_reversal uuid;
+  v_unauthorized_journal uuid;
+  v_closed_period_journal uuid;
   v_actor uuid;
   v_count integer;
 begin
@@ -332,6 +334,60 @@ begin
     if sqlerrm not like 'Reversal lines must exactly mirror the original journal%' then raise; end if;
   end;
 
+  -- Posting with an actor who has no active finance role must fail.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-UNAUTHORIZED-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Unauthorized posting actor test', v_actor
+  ) returning id into v_unauthorized_journal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate
+  ) values
+    (v_entity, v_unauthorized_journal, 1, v_cash, 'BDT', 'BDT', 10, 0, 10, 0, 1),
+    (v_entity, v_unauthorized_journal, 2, v_income, 'BDT', 'BDT', 0, 10, 0, 10, 1);
+
+  begin
+    perform finance.post_journal(v_unauthorized_journal, gen_random_uuid());
+    raise exception 'FAIL: unauthorized posting actor was unexpectedly accepted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: unauthorized posting actor was unexpectedly accepted' then raise; end if;
+    if sqlerrm not like 'Posting actor does not have an active finance posting role%' then raise; end if;
+  end;
+
+  -- A balanced journal must not post into a closed accounting period.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-CLOSED-PERIOD-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Closed period rejection test', v_actor
+  ) returning id into v_closed_period_journal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate
+  ) values
+    (v_entity, v_closed_period_journal, 1, v_cash, 'BDT', 'BDT', 20, 0, 20, 0, 1),
+    (v_entity, v_closed_period_journal, 2, v_income, 'BDT', 'BDT', 0, 20, 0, 20, 1);
+
+  update finance.accounting_periods set status = 'closed' where id = v_period;
+  begin
+    perform finance.post_journal(v_closed_period_journal, v_actor);
+    raise exception 'FAIL: journal in a closed period was unexpectedly posted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: journal in a closed period was unexpectedly posted' then raise; end if;
+    if sqlerrm not like 'Journal posting date must belong to an open accounting period%' then raise; end if;
+  end;
+  update finance.accounting_periods set status = 'open' where id = v_period;
+
   -- Posted journal update must fail.
   begin
     update finance.journals set description = 'tampered'
@@ -389,7 +445,7 @@ begin
     null;
   end;
 
-  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and exact reversal, split-rate reversal rejection, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
+  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting and exact reversal, split-rate reversal rejection, unauthorized actor rejection, closed-period rejection, invalid FX rejection, same-currency FX guard, currency precision guard, functional-currency consistency, immutability, exact BDT reversal, and duplicate reversal guard';
 end;
 $$;
 
