@@ -734,13 +734,21 @@ begin
     select 1
     from finance.journal_lines l
     join finance.chart_accounts a on a.id = l.account_id and a.entity_id = l.entity_id
+    left join finance.currencies tx on tx.currency_code = l.transaction_currency
+    left join finance.currencies fn on fn.currency_code = l.functional_currency
     where l.journal_id = p_journal_id
-      and (a.is_active is not true
+      and (
+        l.entity_id <> v_journal.entity_id
+        or l.functional_currency <> v_journal.functional_currency
+        or tx.is_active is not true
+        or fn.is_active is not true
+        or a.is_active is not true
         or v_journal.posting_date < a.effective_from
         or (a.effective_to is not null and v_journal.posting_date > a.effective_to)
-        or (v_journal.source_event_id is null and a.allow_manual_posting is not true))
+        or (v_journal.source_event_id is null and a.allow_manual_posting is not true)
+      )
   ) then
-    raise exception 'Journal contains an inactive, out-of-date, or non-postable account';
+    raise exception 'Journal contains an inactive currency, mismatched entity/currency, or inactive, out-of-date, or non-postable account';
   end if;
 
   if v_journal.reversal_of_journal_id is not null then
