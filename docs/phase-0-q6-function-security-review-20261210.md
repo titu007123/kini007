@@ -120,3 +120,37 @@ The mapping shows that the membership/payment validation functions are attached 
 **Interpretation:** These functions are trigger entry points, not ordinary callable RPC endpoints. Do not revoke or alter their privileges/triggers as part of the RPC hardening plan without a separate PostgreSQL trigger/privilege test. Preserve all five triggers during Finance Phase 1.
 
 **Next check:** Run S4 to classify the nine public functions by return type and identify trigger functions separately from callable RPC functions. No database grants, function definitions, or triggers were changed by S3.
+
+
+## S4 live Staging result — RPC vs trigger classification confirmed
+
+**Observed:** S4 executed successfully and returned **9 function rows** in the Staging SQL Editor video supplied on 2026-12-10.
+
+The results classify the functions as follows:
+
+### Ordinary callable functions (3)
+- `is_active_admin()` — returns boolean; SECURITY DEFINER.
+- `is_kini007_admin()` — returns boolean; SECURITY DEFINER.
+- `kini007_review_membership_payment(p_payment_id uuid, p_approve boolean)` — returns void; SECURITY DEFINER.
+
+### Trigger / event-trigger functions (6)
+- `kini007_set_affiliate_commission_updated_at()` — returns trigger; not SECURITY DEFINER.
+- `kini007_sync_product_category_fields()` — returns trigger; not SECURITY DEFINER.
+- `kini007_validate_membership_insert()` — returns trigger; SECURITY DEFINER.
+- `kini007_validate_payment_insert()` — returns trigger; SECURITY DEFINER.
+- `rls_auto_enable()` — returns event_trigger; SECURITY DEFINER.
+- `update_product_price_timestamp()` — returns trigger; not SECURITY DEFINER.
+
+The S4 result shows `is_trigger_function = false` for the three ordinary functions and `true` for the five row-trigger functions. `rls_auto_enable` is separately identified by return type `event_trigger`, so the boolean flag is false even though it is not an ordinary RPC endpoint.
+
+## Updated Q6 decision
+
+The S1–S4 supplemental checks are now complete based on the user-shared Staging results.
+
+- Keep authenticated EXECUTE on `is_active_admin()` and `is_kini007_admin()` because RLS policies depend on them.
+- Review/restrict anon EXECUTE on the three ordinary functions, with special attention to the membership review RPC. Confirm exact frontend/admin usage before finalizing grants.
+- Do not treat trigger and event-trigger functions as ordinary RPC endpoints. Preserve their triggers and event-trigger behavior; do not change their grants without a targeted PostgreSQL/Supabase test.
+- Harden `is_kini007_admin()` and `kini007_review_membership_payment()` search_path only after testing the replacement definitions and all dependent policies/workflows.
+- The Q6 count is now reconciled: 9 functions total = 3 ordinary callable functions + 5 row-trigger functions + 1 event-trigger function.
+
+No database permissions, function definitions, triggers, or event triggers were changed by S4.
