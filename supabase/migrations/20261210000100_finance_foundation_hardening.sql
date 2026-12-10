@@ -35,6 +35,11 @@ begin
     raise exception 'Posted finance journals are immutable; create a reversal journal';
   end if;
 
+  if new.status = 'draft'
+     and (new.posted_at is not null or new.posted_by is not null) then
+    raise exception 'Draft journals cannot contain posting metadata';
+  end if;
+
   if old.status = 'draft' and new.status = 'posted' then
     if new.posted_at is null or new.posted_by is null then
       raise exception 'Posting metadata is required';
@@ -128,6 +133,11 @@ begin
   from finance.currencies where currency_code = new.functional_currency;
   if not found or v_fn_active is not true then
     raise exception 'Functional currency is missing or inactive';
+  end if;
+
+  if new.transaction_debit <> round(new.transaction_debit, v_tx_minor)
+     or new.transaction_credit <> round(new.transaction_credit, v_tx_minor) then
+    raise exception 'Transaction amounts exceed the currency minor-unit precision';
   end if;
 
   if new.transaction_currency = new.functional_currency and new.fx_rate <> 1 then
