@@ -171,3 +171,21 @@ The frontend:
 The frontend source alone does not establish the full RPC body, function search_path safety, or all role dependencies. The read-only S5 diagnostic remains required before writing a replacement function definition or a final grant migration.
 
 **No source code, SQL function, or database permission was modified by this cross-check.**
+
+
+## S5 live Staging result — metadata returned; full definitions still pending
+
+**Observed:** The S5 read-only query executed successfully and returned **3 rows**, one for each callable function.
+
+Visible metadata in the result grid:
+- All three functions are owned by `postgres`.
+- All three have `SECURITY DEFINER = true`.
+- `is_active_admin()` has `search_path=""` (empty).
+- `is_kini007_admin()` has `search_path=public`.
+- `kini007_review_membership_payment(p_payment_id uuid, p_approve boolean)` has `search_path=public`.
+
+The `function_definition` column is present but visibly truncated in the result grid. Therefore the full function bodies have **not yet been reviewed** and no replacement function SQL or permission migration should be finalized from this screenshot alone.
+
+**Next evidence required:** Export the S5 result as CSV from the Supabase Results panel and share that CSV, or copy each full `function_definition` value individually. Review the full bodies before preparing any function replacement.
+
+No database definitions, grants, or permissions were changed by S5.
