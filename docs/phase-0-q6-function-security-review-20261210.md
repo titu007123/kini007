@@ -11,7 +11,7 @@ The earlier statement that all nine functions were equally callable was too broa
 
 - Two admin-check helper functions are SECURITY DEFINER and have broad effective EXECUTE privileges.
 - One membership-review RPC is SECURITY DEFINER and has an explicit admin check in its body, but its EXECUTE privilege is also available to anon in the metadata.
-- Four trigger functions are SECURITY DEFINER or invoker functions; trigger functions cannot be called as ordinary PostgREST RPCs merely because EXECUTE is granted.
+- Five trigger functions are SECURITY DEFINER or invoker functions; trigger functions cannot be called as ordinary PostgREST RPCs merely because EXECUTE is granted.
 - Two additional trigger functions are invoker functions.
 
 Therefore, **do not blanket-revoke EXECUTE on all public functions**. The correct remediation is narrow and must preserve RLS policy helper execution and trigger behavior.
