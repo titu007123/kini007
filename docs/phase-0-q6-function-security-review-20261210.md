@@ -154,3 +154,20 @@ The S1–S4 supplemental checks are now complete based on the user-shared Stagin
 - The Q6 count is now reconciled: 9 functions total = 3 ordinary callable functions + 5 row-trigger functions + 1 event-trigger function.
 
 No database permissions, function definitions, triggers, or event triggers were changed by S4.
+
+
+## Admin frontend cross-check — membership review RPC dependency
+
+**Source inspected:** `membership-admin.js` on the repository default branch.
+
+The frontend:
+1. Requires an authenticated Supabase session.
+2. Checks the current user's `admin_users` row and requires `is_active = true` before rendering the admin review screen.
+3. Loads membership payment rows.
+4. Calls `db.rpc('kini007_review_membership_payment', { p_payment_id, p_approve })` when an admin approves or rejects a payment.
+
+**Security conclusion:** The membership review RPC is actively used by the Admin UI. Preserve `authenticated EXECUTE` for this exact function. The database function must retain its own server-side admin authorization; the frontend `admin_users` check is not a substitute.
+
+The frontend source alone does not establish the full RPC body, function search_path safety, or all role dependencies. The read-only S5 diagnostic remains required before writing a replacement function definition or a final grant migration.
+
+**No source code, SQL function, or database permission was modified by this cross-check.**
