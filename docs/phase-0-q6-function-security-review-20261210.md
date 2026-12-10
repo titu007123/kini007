@@ -189,3 +189,19 @@ The `function_definition` column is present but visibly truncated in the result 
 **Next evidence required:** Export the S5 result as CSV from the Supabase Results panel and share that CSV, or copy each full `function_definition` value individually. Review the full bodies before preparing any function replacement.
 
 No database definitions, grants, or permissions were changed by S5.
+
+
+## Draft remediation migration prepared — not approved for execution
+
+Created `supabase/migrations/20261211000100_harden_admin_membership_functions.sql` on `feature/finance-foundation-hardening`.
+
+The draft:
+- Keeps authenticated EXECUTE on both admin helper functions because 19 RLS policies depend on them.
+- Keeps authenticated EXECUTE on the membership review RPC because `membership-admin.js` calls it.
+- Changes `is_kini007_admin()` and `kini007_review_membership_payment()` to an empty search_path, preserving their observed business logic.
+- Revokes PUBLIC and anon EXECUTE from the three callable functions.
+- Does not alter membership plans, prices, duration rules, tables, triggers, or production.
+
+**HOLD:** Do not execute this migration yet. The S2 CSV with each policy's `roles`, `cmd`, `qual`, and `with_check` has not been inspected. Confirm no anon-targeted policy requires execution of either helper before finalizing the anon revokes. Also perform a syntax/test run against a disposable Staging clone or verified rollback-ready Staging backup before applying.
+
+No database changes have been made.
