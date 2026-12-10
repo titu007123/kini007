@@ -16,6 +16,8 @@ declare
   v_source uuid;
   v_journal uuid;
   v_reversal uuid;
+  v_fx_journal uuid;
+  v_bad_fx_journal uuid;
   v_actor uuid;
   v_count integer;
 begin
@@ -106,6 +108,66 @@ begin
     raise exception 'FAIL: source event was not marked posted';
   end if;
 
+  -- Positive FX case: a BDT debit and USD credit balance after conversion
+  -- to the entity's BDT functional currency (12,000 BDT = 100 USD x 120).
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-FX-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Mixed-currency FX smoke test', v_actor
+  ) returning id into v_fx_journal;
+
+  insert into finance.journal_lines (
+    entity_id, journal_id, line_number, account_id,
+    transaction_currency, functional_currency,
+    transaction_debit, transaction_credit,
+    functional_debit, functional_credit, fx_rate, fx_source, fx_timestamp
+  ) values
+    (v_entity, v_fx_journal, 1, v_cash, 'BDT', 'BDT', 12000, 0, 12000, 0, 1,
+     'smoke-test', pg_catalog.now()),
+    (v_entity, v_fx_journal, 2, v_income, 'USD', 'BDT', 0, 100, 0, 12000, 120,
+     'smoke-test', pg_catalog.now());
+
+  perform finance.post_journal(v_fx_journal, v_actor);
+
+  select count(*) into v_count
+  from finance.journals
+  where id = v_fx_journal and status = 'posted';
+  if v_count <> 1 then
+    raise exception 'FAIL: correctly converted mixed-currency journal did not post';
+  end if;
+
+  -- Negative FX case: incorrect functional amount must be rejected by the
+  -- journal-line trigger before the journal can be posted.
+  insert into finance.journals (
+    entity_id, period_id, journal_number, transaction_date, posting_date,
+    functional_currency, description, created_by
+  ) values (
+    v_entity, v_period, 'TEST-BAD-FX-' || substr(gen_random_uuid()::text,1,8),
+    current_date, current_date, 'BDT', 'Invalid FX amount smoke test', v_actor
+  ) returning id into v_bad_fx_journal;
+
+  begin
+    insert into finance.journal_lines (
+      entity_id, journal_id, line_number, account_id,
+      transaction_currency, functional_currency,
+      transaction_debit, transaction_credit,
+      functional_debit, functional_credit, fx_rate
+    ) values (
+      v_entity, v_bad_fx_journal, 1, v_income, 'USD', 'BDT',
+      0, 100, 0, 11999.99, 120
+    );
+    raise exception 'FAIL: incorrect FX conversion was unexpectedly accepted';
+  exception when raise_exception then
+    if sqlerrm = 'FAIL: incorrect FX conversion was unexpectedly accepted' then
+      raise;
+    end if;
+    if sqlerrm not like 'Functional credit must equal transaction credit multiplied by FX rate%' then
+      raise;
+    end if;
+  end;
+
   -- Posted journal update must fail.
   begin
     update finance.journals set description = 'tampered'
@@ -163,7 +225,7 @@ begin
     null;
   end;
 
-  raise notice 'PASS: balanced posting, source event state, immutability, exact reversal, and duplicate reversal guard';
+  raise notice 'PASS: balanced posting, source event state, mixed-currency FX posting, invalid FX rejection, immutability, exact reversal, and duplicate reversal guard';
 end;
 $$;
 
