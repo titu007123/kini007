@@ -69,7 +69,7 @@ jobs:
       - name: Verify finance schema security and object invariants
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
-          do $
+          do $verify$
           declare
             v_table_count integer;
             v_bad_table text;
@@ -119,5 +119,5 @@ jobs:
 
             raise notice 'PASS: nine finance tables, forced RLS, browser-role isolation, and service-role posting RPC grant';
           end
-          $;
+          $verify$;
           SQL
