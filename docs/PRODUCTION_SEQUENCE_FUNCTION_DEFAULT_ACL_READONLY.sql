@@ -1,17 +1,23 @@
 -- KINI007 Production sequence, function EXECUTE, and default ACL audit
 -- READ ONLY: no grants, functions, or data are modified.
 
--- 1. Sequence privileges for client/API roles
+-- 1. Effective sequence privileges for client/API roles.
+-- Uses PostgreSQL privilege-check functions; avoids non-existent information_schema views.
 SELECT
-    sequence_schema,
-    sequence_name,
-    grantee,
-    privilege_type,
-    is_grantable
-FROM information_schema.sequence_privileges
-WHERE sequence_schema = 'public'
-  AND grantee IN ('anon', 'authenticated', 'service_role')
-ORDER BY sequence_name, grantee, privilege_type;
+    n.nspname AS sequence_schema,
+    c.relname AS sequence_name,
+    roles.role_name AS grantee,
+    has_sequence_privilege(roles.role_name, c.oid, 'USAGE') AS has_usage,
+    has_sequence_privilege(roles.role_name, c.oid, 'SELECT') AS has_select,
+    has_sequence_privilege(roles.role_name, c.oid, 'UPDATE') AS has_update
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN (
+    VALUES ('anon'::text), ('authenticated'::text), ('service_role'::text)
+) AS roles(role_name)
+WHERE c.relkind = 'S'
+  AND n.nspname = 'public'
+ORDER BY c.relname, roles.role_name;
 
 -- 2. Function/procedure EXECUTE privileges visible through information_schema
 SELECT
