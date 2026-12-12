@@ -1,0 +1,52 @@
+-- KINI007 Production sequence, function EXECUTE, and default ACL audit
+-- READ ONLY: no grants, functions, or data are modified.
+
+-- 1. Sequence privileges for client/API roles
+SELECT
+    sequence_schema,
+    sequence_name,
+    grantee,
+    privilege_type,
+    is_grantable
+FROM information_schema.usage_privileges
+WHERE object_type = 'SEQUENCE'
+  AND object_schema = 'public'
+  AND grantee IN ('anon', 'authenticated', 'service_role')
+ORDER BY sequence_name, grantee, privilege_type;
+
+-- 2. Function/procedure EXECUTE privileges visible through information_schema
+SELECT
+    routine_schema,
+    routine_name,
+    specific_name,
+    routine_type,
+    grantee,
+    privilege_type,
+    is_grantable
+FROM information_schema.routine_privileges
+WHERE routine_schema = 'public'
+  AND grantee IN ('anon', 'authenticated', 'service_role')
+ORDER BY routine_name, specific_name, grantee;
+
+-- 3. Security-relevant function metadata
+SELECT
+    p.oid::regprocedure AS function_signature,
+    pg_get_userbyid(p.proowner) AS function_owner,
+    p.prosecdef AS security_definer,
+    p.proconfig AS function_config,
+    p.proacl AS function_acl
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+ORDER BY p.proname, p.oid::regprocedure::text;
+
+-- 4. Default privileges for objects created in public schema
+SELECT
+    pg_get_userbyid(d.defaclrole) AS object_creator,
+    n.nspname AS schema_name,
+    d.defaclobjtype AS object_type,
+    d.defaclacl AS default_acl
+FROM pg_default_acl d
+LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+WHERE n.nspname = 'public'
+ORDER BY object_creator, object_type;
