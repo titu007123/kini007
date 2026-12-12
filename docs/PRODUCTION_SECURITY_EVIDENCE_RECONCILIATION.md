@@ -149,7 +149,13 @@ Save complete result exports. If the SQL Editor truncates output, export/downloa
 | seller_payment_methods | No client access until feature and field exposure are confirmed |
 | video_ads | Public read of active scheduled ads; admin-only writes |
 
-## 7. Change-control statement
+## 7. Subsequent Production change — removal of anomalous table
+
+The project owner explicitly authorized permanent deletion of `public."Samsung Galaxy A55"` from Supabase Production. Before deletion, owner-supplied read-only results showed 0 rows, no foreign-key dependencies, no dependent views, no triggers, and only the table's primary-key index. The owner reported successful execution of `DROP TABLE IF EXISTS public."Samsung Galaxy A55" RESTRICT;` and then reported that the verification query against `pg_tables` returned `Success. No rows returned`. No CASCADE was used.
+
+Accordingly, the earlier 16-table ownership export and any references in this reconciliation to `Samsung Galaxy A55` are historical snapshots and must not be treated as current inventory. The auditor did not independently execute SQL or connect to Supabase; the deletion and verification are recorded from owner-provided results. This record does not independently verify backup/restore coverage.
+
+## 8. Change-control statement
 
 This reconciliation is based on repository files and prior user-supplied exports. It is not a live security certification. No Production SQL was executed, no GRANT/REVOKE or RLS/Storage policy was changed, no live data was read or modified, and no deployment or merge to main was performed.
 
