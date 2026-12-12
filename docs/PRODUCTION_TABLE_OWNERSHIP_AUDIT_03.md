@@ -1,10 +1,11 @@
 # KINI007 Table Ownership Audit — Supabase Export 03
 
-**Status:** Read-only review of owner-supplied CSV export  
-**Source file:** Supabase Snippet Untitled query (2)(1).csv  
+**Status:** Historical ownership review plus subsequent owner-supplied current-inventory reconciliation  
+**Historical source:** Supabase Snippet Untitled query (2)(1).csv (16 rows)  
+**Current inventory source:** Supabase Snippet Untitled query (4)(1).csv (15 rows)  
 **Schema:** public  
-**Rows returned:** 16  
-**Change control:** No SQL was executed; no Production changes were made.
+**Current BASE TABLE count:** 15  
+**Change control:** The table removal was executed by the owner in Supabase Production; this document update records owner-supplied results only.
 
 ## 1. Executive summary
 
@@ -12,7 +13,7 @@ The export identifies 16 ordinary tables in the public schema. All 16 are owned 
 
 This confirms a consistent table owner in the supplied result, but it does not show who has effective privileges, whether any role has BYPASSRLS, whether SECURITY DEFINER functions are owned by postgres, or whether owner-run functions and maintenance tasks depend on RLS bypass. Ownership alone is not a reason to enable FORCE RLS.
 
-## 2. Exact inventory
+## 2. Historical ownership inventory (16-table export) — not current
 
 | Object | Type | Owner | RLS | FORCE RLS |
 |---|---|---|---:|---:|
@@ -33,7 +34,7 @@ This confirms a consistent table owner in the supplied result, but it does not s
 | stores | ordinary table | postgres | Yes | No |
 | video_ads | ordinary table | postgres | Yes | No |
 
-## 3. Findings
+## 3. Historical findings and subsequent reconciliation
 
 ### Finding A — All 16 tables are postgres-owned
 
@@ -43,9 +44,9 @@ No ownership variation appears in this export. This simplifies owner-specific de
 
 All 16 tables have `rls_enabled = true` and `force_rls = false`. Table owners normally bypass RLS unless FORCE is enabled; roles with BYPASSRLS can also bypass it. The next audit should inspect role attributes and SECURITY DEFINER functions before proposing any FORCE RLS change.
 
-### Finding C — Unexpected table `Samsung Galaxy A55`
+### Finding C — `Samsung Galaxy A55` removed from Production
 
-The object is confirmed by this export as an ordinary public table owned by postgres, with RLS enabled and FORCE RLS disabled. Its business purpose, columns, row count, policies, and grants remain unknown. Do not drop, truncate, rename, or expose it until its origin and data sensitivity are established.
+The historical 16-table export included this unexpected object. The owner later supplied read-only results showing 0 rows, no foreign-key dependencies, no dependent views, no triggers, and one primary-key index. The owner reported executing `DROP TABLE IF EXISTS public.\"Samsung Galaxy A55\" RESTRICT;` and then reported that the verification query returned no rows. A later current-inventory export contains 15 BASE TABLE rows and no longer lists this object. The deletion is owner-reported, not independently verified by the auditor.
 
 ### Finding D — Two backup tables exist
 
@@ -54,9 +55,10 @@ The object is confirmed by this export as an ordinary public table owned by post
 ## 4. Reconciliation status
 
 - The prior RLS policy export contained 13 tables and 42 policies.
-- This ownership export contains 16 ordinary tables.
-- Three objects need explicit reconciliation: `Samsung Galaxy A55` and the two `kini007_flat_migration_backup_*` tables.
-- All 16 objects are postgres-owned and RLS-enabled.
+- The historical ownership export contained 16 ordinary tables; a later owner-supplied current-inventory export contains 15 BASE TABLE rows.
+- `Samsung Galaxy A55` is absent from the current inventory after owner-reported DROP and verification.
+- The two `kini007_flat_migration_backup_*` tables remain present and require retention, policy, and grant review.
+- The current 15-table inventory export provides only names and table types; it does not re-establish ownership, RLS, or FORCE RLS for the remaining tables.
 - No evidence in this file establishes table grants, column grants, function ACLs, Storage policies, or BYPASSRLS role membership.
 
 ## 5. Next read-only query — direct table privileges
@@ -95,6 +97,30 @@ The owner subsequently reported that the verification query against `pg_tables` 
 
 This is an owner-reported execution and verification record; the auditor did not independently connect to Supabase. The original export's RLS/ownership facts remain historical evidence only for this removed object.
 
-## 7. Change-control statement
+## 7. Current inventory — owner-supplied export
 
-This report is based only on the uploaded ownership CSV and previously recorded audit exports. No table ownership, RLS setting, FORCE RLS setting, grant, policy, data, deployment, or main branch content was modified. This is not authorization to execute remediation SQL.
+The later CSV `Supabase Snippet Untitled query (4)(1).csv` returned 15 rows, all `BASE TABLE`:
+
+| # | Current public table |
+|---:|---|
+| 1 | `admin_users` |
+| 2 | `affiliate_clicks` |
+| 3 | `affiliate_commissions` |
+| 4 | `kini007_country_categories` |
+| 5 | `kini007_flat_migration_backup_categories` |
+| 6 | `kini007_flat_migration_backup_products` |
+| 7 | `kini007_membership_payments` |
+| 8 | `kini007_membership_prices` |
+| 9 | `kini007_memberships` |
+| 10 | `product_categories` |
+| 11 | `products` |
+| 12 | `seller_payment_methods` |
+| 13 | `seller_profiles` |
+| 14 | `stores` |
+| 15 | `video_ads` |
+
+This inventory export establishes object names and types only. It does not establish current ownership, RLS, FORCE RLS, grants, policies, row counts, or Storage configuration for the remaining 15 tables.
+
+## 8. Change-control statement
+
+The historical ownership export and current inventory are owner-supplied CSV evidence. The Production table deletion and its verification are owner-reported. The auditor did not independently connect to Supabase or execute SQL. No other Production changes, deployment, or merge to `main` were performed as part of this documentation update.
