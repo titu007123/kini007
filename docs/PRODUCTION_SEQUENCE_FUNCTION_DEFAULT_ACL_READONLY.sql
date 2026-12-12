@@ -24,7 +24,6 @@ SELECT
     routine_schema,
     routine_name,
     specific_name,
-    routine_type,
     grantee,
     privilege_type,
     is_grantable
