@@ -54,3 +54,27 @@ FROM pg_default_acl d
 LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
 WHERE n.nspname = 'public'
 ORDER BY object_creator, object_type;
+
+
+-- 5. Read function definitions for security review.
+-- Review output before sharing; definitions may contain implementation details.
+SELECT
+    p.oid::regprocedure AS function_signature,
+    pg_get_userbyid(p.proowner) AS function_owner,
+    p.prosecdef AS security_definer,
+    p.proconfig AS function_config,
+    pg_get_functiondef(p.oid) AS function_definition
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname IN (
+      'is_active_admin',
+      'is_kini007_admin',
+      'kini007_review_membership_payment',
+      'kini007_set_affiliate_commission_updated_at',
+      'kini007_sync_product_category_fields',
+      'kini007_validate_membership_insert',
+      'kini007_validate_payment_insert',
+      'update_product_price_timestamp'
+  )
+ORDER BY p.proname, p.oid::regprocedure::text;
