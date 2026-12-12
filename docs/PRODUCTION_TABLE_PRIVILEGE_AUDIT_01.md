@@ -145,3 +145,34 @@ Also export column-level grants and role attributes (including BYPASSRLS) before
 ## 8. Change-control statement
 
 This audit is based on the owner-supplied CSV. The auditor did not independently connect to Supabase. No Production privileges, policies, data, functions, Storage configuration, deployment, or main branch content were modified. This document is a finding and remediation plan, not authorization to execute SQL.
+
+
+## 9. Effective table privilege verification — owner-supplied CSV
+
+**Source:** `Supabase Snippet Untitled query (10)(1).csv`  
+**Rows:** 45  
+**Coverage:** 15 public tables × 3 client/API roles (`anon`, `authenticated`, `service_role`).
+
+The effective privilege check returned `true` for every tested privilege on every table for all three roles:
+
+- SELECT
+- INSERT
+- UPDATE
+- DELETE
+- TRUNCATE
+- REFERENCES
+- TRIGGER
+
+Coverage is complete for the 15 tables and 3 roles: 45 rows total, 15 rows per role. No `false` value appears in the seven tested privilege columns.
+
+### Interpretation
+
+This confirms that the tested roles have effective table-level privileges for all seven tested operations on all 15 public tables, according to the supplied `has_table_privilege` results. This is stronger evidence than the earlier grouped ACL export alone.
+
+The check does not test `MAINTAIN`, column-level privileges, sequence privileges, schema CREATE, function EXECUTE, role attributes, Storage access, or whether each operation is ultimately permitted by RLS, constraints, triggers, and application logic. In particular, RLS can still filter row-level SELECT/INSERT/UPDATE/DELETE behavior, but does not neutralize TRUNCATE, TRIGGER, or REFERENCES privileges.
+
+### Priority and remediation constraint
+
+Treat broad client-role table privileges as a high-priority least-privilege issue. Do not issue blanket REVOKE statements: public storefront reads and anonymous affiliate click insertion are known application paths, and authenticated seller/admin/membership operations require a table-by-table dependency map. First identify the source of these effective privileges (direct grants, PUBLIC grants, role membership, or other ACL paths), inspect column-level grants and default privileges, and reconcile each table's required operations with frontend/API call sites. Then prepare a narrowly scoped migration for a non-production environment.
+
+This evidence is owner-supplied. The auditor did not independently connect to Supabase or execute any privilege changes.
