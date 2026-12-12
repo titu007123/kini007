@@ -124,3 +124,42 @@ This inventory export establishes object names and types only. It does not estab
 ## 8. Change-control statement
 
 The historical ownership export and current inventory are owner-supplied CSV evidence. The Production table deletion and its verification are owner-reported. The auditor did not independently connect to Supabase or execute SQL. No other Production changes, deployment, or merge to `main` were performed as part of this documentation update.
+
+## 9. Current 15-table RLS and ownership recheck — owner-supplied CSVs
+
+**Sources:** `Supabase Snippet Untitled query (5).csv` and `Supabase Snippet Untitled query (6)(1).csv`  
+**Rows in each export:** 15  
+**Comparison:** Both exports contain the same 15 rows and identical values.
+
+| Table | Owner | RLS enabled | FORCE RLS |
+|---|---|---:|---:|
+| admin_users | postgres | Yes | No |
+| affiliate_clicks | postgres | Yes | No |
+| affiliate_commissions | postgres | Yes | No |
+| kini007_country_categories | postgres | Yes | No |
+| kini007_flat_migration_backup_categories | postgres | Yes | No |
+| kini007_flat_migration_backup_products | postgres | Yes | No |
+| kini007_membership_payments | postgres | Yes | No |
+| kini007_membership_prices | postgres | Yes | No |
+| kini007_memberships | postgres | Yes | No |
+| product_categories | postgres | Yes | No |
+| products | postgres | Yes | No |
+| seller_payment_methods | postgres | Yes | No |
+| seller_profiles | postgres | Yes | No |
+| stores | postgres | Yes | No |
+| video_ads | postgres | Yes | No |
+
+### Interpretation
+
+- The current owner-supplied exports show 15 public tables, all owned by `postgres`.
+- RLS is enabled on all 15 tables.
+- FORCE RLS is disabled on all 15 tables.
+- Both CSV exports agree exactly.
+- FORCE RLS being disabled is not, by itself, proof of a vulnerability. Table owners and roles with BYPASSRLS can bypass RLS; role attributes, function ownership, function execution paths, and intended owner operations must be reviewed before proposing FORCE RLS.
+- This query does not establish table/column grants, effective privileges, policies, Storage access, or whether SECURITY DEFINER functions are safe.
+
+### Next audit gate
+
+Collect and reconcile the complete current `pg_policies` export for the 15 tables, including `permissive`, `roles`, `cmd`, `qual`, and `with_check`. Do not alter RLS or enable FORCE RLS based on this inventory alone.
+
+This section records owner-supplied evidence. The auditor did not independently connect to Supabase or execute SQL.
