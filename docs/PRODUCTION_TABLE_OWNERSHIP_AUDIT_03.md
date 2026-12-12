@@ -81,6 +81,20 @@ order by c.relname, grantee, x.privilege_type;
 
 Export the complete result as CSV. If the output is large, use the SQL Editor download/export function rather than copying only the visible rows.
 
-## 6. Change-control statement
+## 6. Subsequent Production change — Samsung Galaxy A55 removal
+
+**Status:** Owner-authorized Production table deletion; owner-reported SQL execution and verification result. This event occurred after the 16-table export above, so the inventory in Section 2 is a historical snapshot, not the current inventory.
+
+The owner explicitly authorized permanent deletion of `public."Samsung Galaxy A55"`. Before deletion, owner-supplied query results showed: 0 rows; no foreign-key dependencies; no dependent views; no triggers; and one primary-key index (`Samsung Galaxy A55_pkey`). The owner then reported successful execution of:
+
+```sql
+DROP TABLE IF EXISTS public."Samsung Galaxy A55" RESTRICT;
+```
+
+The owner subsequently reported that the verification query against `pg_tables` returned `Success. No rows returned`, confirming the table was no longer listed in the public schema at verification time. No CASCADE was used. The primary-key index would be removed automatically with its table.
+
+This is an owner-reported execution and verification record; the auditor did not independently connect to Supabase. The original export's RLS/ownership facts remain historical evidence only for this removed object.
+
+## 7. Change-control statement
 
 This report is based only on the uploaded ownership CSV and previously recorded audit exports. No table ownership, RLS setting, FORCE RLS setting, grant, policy, data, deployment, or main branch content was modified. This is not authorization to execute remediation SQL.
