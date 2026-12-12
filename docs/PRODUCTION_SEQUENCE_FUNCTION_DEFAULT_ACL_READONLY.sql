@@ -8,9 +8,8 @@ SELECT
     grantee,
     privilege_type,
     is_grantable
-FROM information_schema.usage_privileges
-WHERE object_type = 'SEQUENCE'
-  AND object_schema = 'public'
+FROM information_schema.sequence_privileges
+WHERE sequence_schema = 'public'
   AND grantee IN ('anon', 'authenticated', 'service_role')
 ORDER BY sequence_name, grantee, privilege_type;
 
