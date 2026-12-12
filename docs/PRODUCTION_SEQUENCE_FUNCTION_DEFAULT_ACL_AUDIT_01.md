@@ -65,6 +65,37 @@ This is a high-priority least-privilege finding. Default ACLs affect future obje
 
 **No default privileges have been changed.** This evidence is owner-supplied; it was not queried directly by the auditor.
 
+
+## Owner-supplied evidence received — routine EXECUTE privileges
+
+File received: `Supabase Snippet Untitled query (18).csv`  
+Rows: 22; seven public routines are listed. Every row has `privilege_type = EXECUTE` and `is_grantable = NO`.
+
+| Routine | anon | authenticated | service_role |
+|---|---:|---:|---:|
+| `is_active_admin` | Yes | Yes | Yes |
+| `is_kini007_admin` | Yes | Yes | Yes |
+| `kini007_review_membership_payment` | Yes | Yes | Yes |
+| `kini007_set_affiliate_commission_updated_at` | Yes | Yes | Yes |
+| `kini007_sync_product_category_fields` | Yes | Yes | Yes |
+| `kini007_validate_membership_insert` | No | Yes | Yes |
+| `kini007_validate_payment_insert` | No | Yes | Yes |
+| `update_product_price_timestamp` | Yes | Yes | Yes |
+
+### Interpretation
+
+- The payment-review RPC has EXECUTE granted to `anon` as well as authenticated and service_role. This is a priority to inspect, but the grant alone does not prove an anonymous caller can approve/reject payments. Function body authorization, signature, SECURITY DEFINER status, and search_path determine the actual risk.
+- The admin helper routines are executable by anon. If they only return a boolean about the caller, assess whether their output leaks admin membership and whether they are safely scoped to `auth.uid()`.
+- The names ending in update/sync/validate suggest trigger functions, but the name alone is not proof. Trigger invocation and direct RPC exposure must be distinguished by inspecting return type, trigger dependencies, and function body. A trigger function cannot normally be called as an ordinary SQL function.
+- The two validation routines are not listed for anon; they are executable by authenticated and service_role.
+- No role has grant option in the supplied export.
+
+### Next evidence required
+
+Run query 3 in the read-only SQL file to obtain each function's exact signature, owner, SECURITY DEFINER flag, configuration/search_path, and ACL. This is required before deciding whether any EXECUTE grant should be narrowed. Do not revoke privileges based only on this routine-privilege export.
+
+**No function grants or Production objects were modified.** This analysis is based on the owner-supplied CSV, not a direct database connection.
+
 ## Status
 
 No result is claimed until the owner supplies the CSV exports. The auditor cannot directly connect to the Supabase Production project from this repository review. No Production SQL changes, deployment, or merge to `main` were performed.
