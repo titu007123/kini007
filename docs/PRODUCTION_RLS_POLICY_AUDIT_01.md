@@ -110,3 +110,41 @@ Export the full result as CSV. This is a read-only SELECT query.
 ## 7. Change-control statement
 
 This document records findings from the uploaded CSV only, combined with already documented repository call-site context where explicitly noted. No policy, grant, table, function, Storage configuration, live data, deployment, or main branch was modified. This is not authorization to execute remediation SQL.
+
+## 8. Current post-deletion RLS policy recheck — owner-supplied export
+
+**Source:** `Supabase Snippet Untitled query (7)(1).csv`  
+**Rows returned:** 42 policies across 13 public tables.  
+**Comparison:** The export has the same policy count and table coverage as the previously reviewed 42-policy export. The anomalous `Samsung Galaxy A55` table is absent.
+
+### Current policy distribution
+
+| Table | Policies |
+|---|---:|
+| admin_users | 1 |
+| affiliate_clicks | 2 |
+| affiliate_commissions | 4 |
+| kini007_country_categories | 1 |
+| kini007_membership_payments | 3 |
+| kini007_membership_prices | 1 |
+| kini007_memberships | 3 |
+| product_categories | 3 |
+| products | 11 |
+| seller_payment_methods | 5 |
+| seller_profiles | 4 |
+| stores | 2 |
+| video_ads | 2 |
+| **Total** | **42** |
+
+The policy expressions and roles in this current export match the previously documented patterns in Sections 1–3. In particular:
+- The two product membership policies remain marked RESTRICTIVE: `kini007_membership_required_for_seller_insert` and `kini007_membership_required_for_seller_update`.
+- Anonymous affiliate click INSERT remains enabled for `anon,authenticated`, with length checks for selected text fields.
+- Admin-only affiliate commission DELETE remains present.
+- Public active-product, active-category, active-store, and scheduled-active-video-ad read policies remain present.
+- The two backup tables in the 15-table inventory do not appear in this policy export. This means no policy rows were returned for them by this query; it does not by itself prove RLS is disabled or that the tables are inaccessible. Their RLS status and table grants must be evaluated together.
+
+### Current interpretation
+
+The current policy export is consistent with the prior 42-policy export and does not show an unexpected policy-count change after deletion of `Samsung Galaxy A55`. The policy export covers 13 of the 15 current public tables; the two backup tables require separate review. No policy changes are recommended solely from this comparison.
+
+This remains a policy-layer review, not an effective-access certification. Table/column privileges, RLS flags, ownership, role attributes, functions, views, and Storage policies remain separate audit workstreams. The auditor reviewed the owner-supplied CSV and did not independently connect to Supabase.
