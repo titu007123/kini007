@@ -1,8 +1,12 @@
 -- KINI007 Storage identity-bucket remediation
--- STAGING ONLY — DRAFT; NOT APPROVED FOR EXECUTION.
+-- STAGING ONLY — OWNER-APPROVED CONFIGURATION; NOT YET EXECUTED.
+--
+-- Owner approval recorded: 16 December 2026.
+-- Approved maximum file size: 10 MiB (10,485,760 bytes).
+-- Approved MIME allowlist: application/pdf, image/jpeg, image/png.
+-- Target bucket: seller-identity-documents (must remain private).
 --
 -- Evidence basis: Section 16 exports (16 Dec 2026).
--- Existing bucket: seller-identity-documents (private).
 -- Existing policies:
 --   * Sellers upload own identity documents (authenticated INSERT; first folder = auth.uid())
 --   * Sellers view own identity documents (authenticated SELECT; first folder = auth.uid())
@@ -11,20 +15,19 @@
 -- No bucket-specific UPDATE or DELETE policy was present in the supplied inventory.
 --
 -- IMPORTANT:
--- 1. Do not run this file against Production.
--- 2. First confirm the Supabase dashboard project is a dedicated STAGING project.
--- 3. The 10 MiB limit and PDF/JPEG/PNG allowlist below are PROVISIONAL proposals,
---    not user-approved business requirements.
--- 4. This draft deliberately preserves existing policies and does NOT create
---    UPDATE/DELETE policies. Document replacement/deletion needs an owner-approved
---    workflow, audit requirements, and tests first.
--- 5. This draft does not add seller-profile eligibility checks because the
---    authoritative approval/status column and business rule have not been confirmed.
--- 6. Test upload, download, signed URL, cross-seller denial, admin review,
---    oversized file rejection, and disallowed MIME rejection in staging.
+-- 1. This file is authorized for STAGING preparation only. Do not run against Production.
+-- 2. Confirm the Supabase dashboard project is the dedicated STAGING project before any execution.
+-- 3. The approved size/MIME values are business decisions; actual settings are not yet applied.
+-- 4. This draft preserves existing policies and does NOT create UPDATE/DELETE policies.
+--    Document replacement/deletion needs a separately approved workflow, audit requirements,
+--    and tests first.
+-- 5. This draft does not add seller-profile eligibility checks because the authoritative
+--    approval/status column and business rule have not been confirmed.
+-- 6. Test upload, download, signed URL, cross-seller denial, admin review, oversized file
+--    rejection, and disallowed MIME rejection in staging.
 
 -- ---------------------------------------------------------------------------
--- A. READ-ONLY PREFLIGHT — safe to run in a confirmed staging project
+-- A. READ-ONLY PREFLIGHT — run only after confirming the STAGING project
 -- ---------------------------------------------------------------------------
 
 select
@@ -60,14 +63,14 @@ order by policyname, cmd;
 -- If any expectation fails, STOP and review before proceeding.
 
 -- ---------------------------------------------------------------------------
--- B. PROPOSED STAGING CHANGE — intentionally commented out
+-- B. OWNER-APPROVED STAGING CHANGE — intentionally commented out
 -- ---------------------------------------------------------------------------
--- Proposed values:
+-- Approved values:
 --   file_size_limit = 10485760 bytes (10 MiB)
 --   allowed_mime_types = application/pdf, image/jpeg, image/png
 --
--- Obtain explicit owner approval for these values and confirm application
--- compatibility before uncommenting and running ONLY in STAGING.
+-- Uncomment and run ONLY in the confirmed STAGING project after capturing
+-- the current values and completing the preflight review.
 --
 -- begin;
 --
@@ -121,10 +124,10 @@ order by policyname, cmd;
 -- If validation fails before COMMIT, issue ROLLBACK.
 
 -- ---------------------------------------------------------------------------
--- C. ROLLBACK TEMPLATE — STAGING ONLY; replace with captured prior values
+-- C. ROLLBACK TEMPLATE — STAGING ONLY; use captured pre-change values
 -- ---------------------------------------------------------------------------
 -- Do not guess the prior settings. Capture them from the preflight output.
--- Example only, if the pre-change values were NULL:
+-- Replace the NULLs below with the exact previous values if they were not NULL.
 --
 -- update storage.buckets
 -- set file_size_limit = null,
@@ -141,8 +144,8 @@ order by policyname, cmd;
 -- [ ] Seller B cannot replace, move, or delete Seller A object.
 -- [ ] Active admin can view identity objects through approved admin path.
 -- [ ] Non-admin authenticated user cannot view another seller's object.
--- [ ] Files larger than 10 MiB are rejected (if proposed limit approved).
--- [ ] MIME types outside PDF/JPEG/PNG are rejected (if allowlist approved).
+-- [ ] Files larger than 10 MiB are rejected.
+-- [ ] MIME types outside PDF/JPEG/PNG are rejected.
 -- [ ] Signed URLs expire as intended and are not logged or exposed publicly.
 -- [ ] Existing seller onboarding and admin review flows still work.
 --
