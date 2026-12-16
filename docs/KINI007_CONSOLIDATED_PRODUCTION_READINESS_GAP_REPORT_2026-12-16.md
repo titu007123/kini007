@@ -62,7 +62,7 @@ This was not a penetration test, live API authorization test, data-access test, 
 The following were not fully verified:
 - Effective privileges after role inheritance, PUBLIC grants, default privileges, column ACL provenance, and all role memberships
 - Actual PostgREST/API access for each role
-- Storage object policies and signed-URL workflows
+- Effective Storage object access, signed-URL workflows, and live upload/download/replace/delete behavior (policy inventory completed in Section 16)
 - Full function definitions for all eight routines (five selected definitions were supplied)
 - All schemas and objects outside `public`
 - Full Git history, deployment artifacts, Supabase Edge Functions, project secrets, and CI/CD secrets
@@ -192,7 +192,7 @@ Seven public sequences were found:
 
 The 28 privilege rows show USAGE for `anon`, `authenticated`, `service_role`, and `postgres` on each sequence. Only `postgres` has grant option. Review whether anonymous/authenticated sequence usage is needed for the app's insert paths.
 
-### 3.8 Storage buckets
+### 3.8 Storage buckets and object policies
 
 Four buckets were found:
 
@@ -203,7 +203,28 @@ Four buckets were found:
 | `seller-product-images` | Yes | 5 MiB | JPEG, PNG, WebP |
 | `seller-product-videos` | Yes | 50 MiB | MP4, WebM |
 
-The private identity bucket is directionally appropriate. Its object-level SELECT/INSERT/UPDATE/DELETE policies, owner-folder constraints, signed URL behavior, and admin review path remain unverified. Public product/media buckets require tightly constrained upload policies, MIME/size enforcement, and ownership checks.
+**Section 16 Storage RLS evidence (owner-supplied exports 78 and 79, 16 December 2026):** The `storage.objects` policy inventory returned 15 policies. The bucket-specific search returned three policies for `seller-identity-documents`:
+
+- `Sellers upload own identity documents` — PERMISSIVE, role `authenticated`, INSERT; `WITH CHECK` requires bucket_id to match and the first folder segment to equal `auth.uid()::text`.
+- `Sellers view own identity documents` — PERMISSIVE, role `authenticated`, SELECT; `USING` requires bucket_id to match and the first folder segment to equal `auth.uid()::text`.
+- `Active admins can view seller identity documents` — PERMISSIVE, role `authenticated`, SELECT; `USING` requires the bucket_id to match and `is_active_admin()`.
+
+No bucket-specific UPDATE or DELETE policy appeared in the supplied policy inventory. This supports the conclusion that a seller replace/update or delete path was not evidenced; it does not prove every possible access path is impossible, because effective privileges, role inheritance, service-role use, and other applicable policies must also be considered.
+
+The private identity bucket is directionally appropriate. Its bucket metadata had no file-size limit and no MIME allowlist. The existing upload policy checks authenticated UID folder ownership but does not check seller profile existence/approval or file type. Do not invent a seller-eligibility predicate until the authoritative profile status column and business rule are confirmed.
+
+**Section 16 access matrix (policy evidence only):**
+
+| Actor | Upload | View | Update/replace | Delete |
+|---|---|---|---|---|
+| Anonymous | No matching policy | No matching policy | No matching policy | No matching policy |
+| Authenticated seller | Own UID first-level folder | Own UID first-level folder | No bucket-specific policy evidenced | No bucket-specific policy evidenced |
+| Active admin | No bucket-specific INSERT policy evidenced | Bucket-wide SELECT via `is_active_admin()` | No bucket-specific policy evidenced | No bucket-specific policy evidenced |
+| Service role | Privileged server-side path may bypass RLS; not tested | Same | Same | Same |
+
+This is a policy inventory, not a live API test. No upload/download/replace/delete operation was executed. Signed URL behavior was not tested. Do not describe the exports as proof of a breach or as a complete effective-access test.
+
+The remediation draft is `docs/KINI007_STORAGE_IDENTITY_BUCKET_REMEDIATION_STAGING_ONLY_DRAFT.sql`. It is explicitly staging-only, proposes a 10 MiB limit and PDF/JPEG/PNG allowlist as provisional values, preserves the three existing policies, and deliberately does not create UPDATE/DELETE policies or change Production. The proposed values and any future replace/delete workflow require owner approval before staging execution.
 
 ### 3.9 Migration tracking
 
@@ -251,7 +272,7 @@ No obvious dedicated marketplace order/order-item, seller-payout, refund, genera
 ### Phase 1 — Complete access-path verification
 1. Inventory role attributes, role memberships, PUBLIC grants, schema privileges, default ACLs, function EXECUTE grants, and column ACL provenance.
 2. Produce an object-by-object privilege matrix for `anon`, `authenticated`, `service_role`, `postgres`, and PUBLIC.
-3. Inspect all policies on `public` and `storage`, including backup tables and Storage objects.
+3. Inspect all policies on `public` and `storage`, including backup tables and Storage objects. Section 16 now supplies the initial identity-bucket policy inventory; effective API tests and signed-URL tests remain outstanding.
 4. Use dedicated test accounts and non-production/staging data to test anonymous and authenticated read/write attempts on sensitive records.
 5. Test product membership policy edge cases.
 
@@ -333,6 +354,8 @@ Owner-supplied Supabase exports received on 16 December 2026:
 - Sequence privileges: (75)
 - Storage buckets: (76)
 - Finance/order/payment object search: (77)
+- Storage object policy inventory: (78)
+- Identity-bucket policy-specific export: (79) and duplicate export (79)(1)
 
 Earlier exports that hit the SQL Editor 100-row cap were supplemented with narrower queries where available. Do not treat a capped export as a complete result unless the corresponding split export is also present.
 
